@@ -455,7 +455,8 @@ export default function App() {
       setResumeData({ ...resume, id: resumeId, _id: resumeId });
       setActiveResumeId(resumeId);
       setAtsData(ats);
-      setRoadmap(roadmap);
+      setTemporaryRoadmap(null);
+      setRoadmap(roadmap ? { ...roadmap, targetRole: selectedRole } : roadmap);
       setMarketAnalysis(market);
 
       if (userId) {
@@ -536,6 +537,7 @@ export default function App() {
       }
 
       // 2. Load Roadmap
+      setTemporaryRoadmap(null);
       if (item.roadmap) {
         setRoadmap(item.roadmap);
         if (item.roadmap.marketAnalysis) {
@@ -1055,8 +1057,26 @@ export default function App() {
                         onUpdateAts={(newAts, newRole) => {
                           setAtsData(newAts);
                           if (newRole) {
+                            const prevRole = targetRole;
                             setTargetRole(newRole);
+                            setTemporaryRoadmap(null);
                             setResumeData((prev: any) => prev ? { ...prev, targetRole: newRole, ats: newAts } : prev);
+                            setRoadmap((prev: any) => prev ? { ...prev, targetRole: newRole, title: `30-60-90 Day Career Roadmap for ${newRole}` } : prev);
+                            if (newRole.toLowerCase().trim() !== (prevRole || '').toLowerCase().trim() && user?.uid && resumeData?.parsedData) {
+                              const currentRole = resumeData?.parsedData?.experience?.[0]?.role || newRole;
+                              const yoe = resumeData?.parsedData?.experience?.[0]?.years || 2;
+                              geminiService.generateRoadmap(resumeData.parsedData, currentRole, newRole, yoe, user.uid)
+                                .then(async (freshRoadmap) => {
+                                  if (freshRoadmap) {
+                                    const enriched = { ...freshRoadmap, targetRole: newRole };
+                                    setRoadmap(enriched);
+                                    if (activeResumeId) {
+                                      await mongoApi.saveRoadmap(user.uid, activeResumeId, enriched).catch(() => {});
+                                    }
+                                  }
+                                })
+                                .catch(() => {});
+                            }
                           }
                         }}
                       />
@@ -1076,6 +1096,8 @@ export default function App() {
                     <motion.div key="roadmap" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
                       <CareerRoadmapTab 
                         roadmap={temporaryRoadmap || roadmap}
+                        targetRole={temporaryRoadmap?.targetRole || targetRole}
+                        resumeData={resumeData}
                         isTemporary={!!temporaryRoadmap}
                         onClearTemporary={() => setTemporaryRoadmap(null)}
                         onNavigate={(tab) => setActiveTab(tab)} 

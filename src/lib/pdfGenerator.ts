@@ -29,6 +29,8 @@ export interface PdfReportData {
       after: string;
       reason: string;
     }>;
+    matched_keywords?: string[];
+    missing_keywords?: any[];
   };
   roadmap?: {
     title?: string;
@@ -65,6 +67,7 @@ export interface PdfReportData {
       }>;
     };
     skill_gap_report?: {
+      verified_strengths?: any[];
       matched_skills?: string[];
       missing_skills?: any[];
       match_percentage?: number;

@@ -1163,7 +1163,7 @@ function detectProfession(text: string): { role: string; industry: string; skill
   };
 }
 // --- LEARNING RESOURCES GENERATION ---
-async function generateLiveLearningResources(targetRole: string, skills: string[], skillGaps: any[] = []) {
+async function generateLiveLearningResources(targetRole: string, skills: string[], skillGaps: any[] = [], model?: string) {
   const skillsStr = (skills && skills.length > 0) ? skills.join(", ") : "Modern Full-Stack Engineering, Cloud & System Architecture";
   const gapsStr = (skillGaps && skillGaps.length > 0) ? JSON.stringify(skillGaps.slice(0, 6)) : "Distributed Systems, Container Orchestration, Caching & Cloud Infrastructure";
 
@@ -1208,8 +1208,9 @@ async function generateLiveLearningResources(targetRole: string, skills: string[
   `;
 
   try {
+    const resolvedModel = typeof mapSelectedModelToGemini === 'function' ? mapSelectedModelToGemini(model) : "gemini-3.1-flash-lite";
     const result = await generateContentReliably({
-      model: activeGeminiModel,
+      model: resolvedModel,
       contents: prompt,
       config: {
         responseMimeType: "application/json",
@@ -1276,8 +1277,8 @@ async function startServer() {
 
   app.post("/api/generate-learning-resources", async (req, res) => {
     try {
-      const { targetRole, skills, skillGaps, resumeId, userId } = req.body;
-      const resources = await generateLiveLearningResources(targetRole, skills, skillGaps);
+      const { targetRole, skills, skillGaps, resumeId, userId, model } = req.body;
+      const resources = await generateLiveLearningResources(targetRole, skills, skillGaps, model);
       
       // Auto-persist into database so newly searched 7-8 skills stay permanently in history!
       if (resumeId || userId) {
@@ -2884,8 +2885,8 @@ async function startServer() {
         const query = { userId: uid };
         const [resumesList, atsList, roadmapsList] = await Promise.all([
           Resume.find(query).sort({ createdAt: -1 }).lean(),
-          AtsResult.find({ userId: uid }).lean(),
-          Roadmap.find({ userId: uid }).lean()
+          AtsResult.find({ userId: uid }).sort({ createdAt: 1 }).lean(),
+          Roadmap.find({ userId: uid }).sort({ createdAt: 1 }).lean()
         ]);
         
         const userIds = Array.from(new Set(resumesList.map((r: any) => r.userId).filter(Boolean)));
@@ -3177,12 +3178,13 @@ async function startServer() {
   app.post("/api/users/:uid/roadmaps", async (req, res) => {
     try {
       const { uid } = req.params;
-      const { title, sprints, salary_projection, skill_gap_report, marketAnalysis, resumeId } = req.body;
+      const { title, targetRole, sprints, salary_projection, skill_gap_report, marketAnalysis, resumeId } = req.body;
       if (isMongoConnected()) {
         console.log(`[server] [History] Saving Roadmap for user ${uid}, Resume: ${resumeId}`);
         const newRoadmap = new Roadmap({
           userId: uid,
           resumeId,
+          targetRole: targetRole || '',
           title,
           sprints,
           salary_projection,
@@ -3205,6 +3207,7 @@ async function startServer() {
         const savedRoadmap = localDb.saveRoadmap({
           userId: uid,
           resumeId,
+          targetRole: targetRole || '',
           title,
           sprints,
           salary_projection,
@@ -3772,8 +3775,15 @@ async function startServer() {
   // 2b. Guest Scan Endpoint - 1-Click Free Instant Scan Without Sign-Up (High-Conversion Frictionless Entry)
   app.post("/api/resume/guest-scan", async (req, res) => {
     try {
-      const { text: rawText, base64, mimeType = "application/pdf", filename = "resume.pdf" } = req.body;
+      const { text: rawText, base64, mimeType: rawMime = "application/pdf", filename = "resume.pdf" } = req.body;
       let text = rawText || "";
+      let mimeType = rawMime || "application/pdf";
+      const ext = (filename.split('.').pop() || '').toLowerCase();
+      if (ext === 'pdf') mimeType = 'application/pdf';
+      else if (ext === 'docx' || ext === 'doc') mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      else if (['jpg', 'jpeg', 'png', 'webp'].includes(ext) || mimeType.startsWith('image/')) {
+        mimeType = (ext === 'png' || ext === 'webp') ? `image/${ext}` : 'image/jpeg';
+      }
 
       // If document base64 is provided directly from landing page dropzone, extract text fast
       if (!text && base64) {
@@ -3792,6 +3802,26 @@ async function startServer() {
           } catch (err: any) {
             console.warn("[guest-scan] Direct PDF parsing notice:", err.message);
           }
+
+          // If scanned PDF or non-digital PDF with minimal text, fallback to Gemini Vision OCR
+          if (!text || text.trim().length < 50) {
+            try {
+              console.log("[guest-scan] Digital parse yielded low text, attempting fast Vision OCR for PDF...");
+              const ocrRes = await generateContentReliably({
+                model: "gemini-3.1-flash-lite",
+                timeoutMs: 15000,
+                contents: [
+                  { inlineData: { data: base64, mimeType: 'application/pdf' } },
+                  { text: "Extract all text, sections, skills, work experience, and profile details from this resume PDF. Return clean readable text." }
+                ]
+              });
+              if (ocrRes.text && ocrRes.text.trim().length > 30) {
+                text = ocrRes.text.trim();
+              }
+            } catch (visionErr: any) {
+              console.warn("[guest-scan] PDF Vision OCR notice:", visionErr.message);
+            }
+          }
         } else if (mimeType.includes("word") || mimeType.includes("officedocument")) {
           try {
             const result = await mammoth.extractRawText({ buffer });
@@ -3799,11 +3829,26 @@ async function startServer() {
           } catch (err: any) {
             console.warn("[guest-scan] DOCX parsing notice:", err.message);
           }
+        } else if (mimeType.startsWith('image/')) {
+          try {
+            console.log("[guest-scan] Running fast Vision OCR for image scan:", filename);
+            const ocrRes = await generateContentReliably({
+              model: "gemini-3.1-flash-lite",
+              timeoutMs: 15000,
+              contents: [
+                { inlineData: { data: base64, mimeType: (mimeType === 'image/png' || mimeType === 'image/webp') ? mimeType : 'image/jpeg' } },
+                { text: "Extract all readable text, candidate name, job history, and skills from this resume photo. Return clean readable text." }
+              ]
+            });
+            text = (ocrRes.text || "").trim();
+          } catch (imgErr: any) {
+            console.warn("[guest-scan] Image Vision OCR error:", imgErr.message);
+          }
         }
       }
 
       if (!text || text.trim().length < 20) {
-        return res.status(400).json({ error: "Missing or unreadable resume content for guest scan." });
+        return res.status(400).json({ error: "Missing or unreadable resume content for guest scan. Please ensure your file has readable text or try another format." });
       }
 
       const telemetry = computeResumeTelemetry(text);
@@ -3842,6 +3887,7 @@ Return ONLY valid JSON matching this schema:
         const parsed = JSON.parse(cleanJSONResponse(aiResponse.text || "{}"));
         res.json({
           isGuest: true,
+          text: text,
           universal_score: universalScore,
           label: universalScore >= 80 ? "Top 5% Candidate" : universalScore >= 70 ? "Moderate Fit (Ready for Optimization)" : "Needs Optimization",
           color: universalScore >= 80 ? "emerald" : universalScore >= 70 ? "blue" : "amber",
@@ -3865,6 +3911,7 @@ Return ONLY valid JSON matching this schema:
         console.warn("[guest-scan] AI preview fallback to telemetry:", aiErr.message);
         res.json({
           isGuest: true,
+          text: text,
           universal_score: universalScore,
           label: "Moderate Fit (Ready for Optimization)",
           color: "blue",
@@ -4075,6 +4122,8 @@ Return ONLY valid JSON matching this schema:
             };
           });
         }
+        result.targetRole = roleStr;
+        if (!result.title) result.title = `30-60-90 Day Career Roadmap for ${roleStr}`;
 
         res.json(result);
       } catch (aiError: any) {
@@ -4635,19 +4684,19 @@ Return valid JSON with format:
       const [stage12Result, stage34Result, stage5Result] = await Promise.all([
         generateContentReliably({
           model: activeGeminiModel,
-          timeoutMs: 16000,
+          timeoutMs: 24000,
           contents: stage12Prompt,
           config: { responseMimeType: "application/json", temperature: 0.15 }
         }),
         generateContentReliably({
           model: activeGeminiModel,
-          timeoutMs: 16000,
+          timeoutMs: 24000,
           contents: stage34Prompt,
           config: { responseMimeType: "application/json", temperature: 0.2 }
         }),
         generateContentReliably({
           model: activeGeminiModel,
-          timeoutMs: 16000,
+          timeoutMs: 24000,
           contents: stage5Prompt,
           config: { responseMimeType: "application/json", temperature: 0.2 }
         })
@@ -4724,6 +4773,8 @@ Return valid JSON with format:
         };
       });
 
+      stage5Data.targetRole = role;
+      if (!stage5Data.title) stage5Data.title = `30-60-90 Day Career Roadmap for ${role}`;
       console.log(`[server] [Analysis] Parallel Stages 1-5 finished in ${Date.now() - pipelineStartMs}ms | Role: "${role}" | ATS: ${stage12Data.atsResult.score} | Sprints: ${stage5Data.sprints.length}`);
 
       // 4. Save to Database (MongoDB or local JSON database)
@@ -4753,6 +4804,7 @@ Return valid JSON with format:
           const newRoadmap = new Roadmap({
             userId: uid,
             resumeId: resumeId,
+            targetRole: role,
             ...stage5Data,
             marketAnalysis: stage34Data.marketAnalysis,
             skill_gap_report: stage34Data.gapAnalysis
@@ -4786,6 +4838,7 @@ Return valid JSON with format:
         const savedRoadmap = localDb.saveRoadmap({
           userId: uid,
           resumeId: savedResume._id,
+          targetRole: role,
           ...stage5Data,
           marketAnalysis: stage34Data.marketAnalysis,
           skill_gap_report: stage34Data.gapAnalysis

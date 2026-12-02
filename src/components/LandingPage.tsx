@@ -68,7 +68,7 @@ interface LandingPageProps {
   user?: any;
   onGoToDashboard?: () => void;
   hideNavbar?: boolean;
-  onUploadSuccess?: (data: { text: string; filename: string; userId: string }) => void;
+  onUploadSuccess?: (data: { text: string; filename: string; userId: string; detectedRole?: string; suggestedTargetRoles?: any[] }) => void;
 }
 
 export function LandingPage({ onStart, user, onGoToDashboard, hideNavbar = false, onUploadSuccess }: LandingPageProps) {
