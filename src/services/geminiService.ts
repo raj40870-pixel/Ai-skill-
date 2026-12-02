@@ -136,9 +136,9 @@ export interface AIModelOption {
 
 export const AVAILABLE_GEMINI_MODELS: AIModelOption[] = [
   {
-    id: "gemini-3.1-flash-lite",
-    name: "Gemini 3.1 Flash Lite (High Speed)",
-    alias: "gemini-3.1-flash-lite",
+    id: "gemini-3.5-flash-lite",
+    name: "Gemini 3.5 Flash Lite (High Speed)",
+    alias: "gemini-3.5-flash-lite",
     provider: "Google Cloud / AI Studio",
     tier: "free",
     tierLabel: "Free Standard",
@@ -175,7 +175,7 @@ export function getActiveAIModel(): string {
     const match = AVAILABLE_GEMINI_MODELS.find(m => m.id === saved || m.name === saved || m.alias === saved);
     if (match) return match.id;
   }
-  return 'gemini-3.1-flash-lite';
+  return 'gemini-3.5-flash-lite';
 }
 
 export const geminiService = {
