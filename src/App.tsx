@@ -1230,9 +1230,28 @@ export default function App() {
                         roadmap={temporaryRoadmap || roadmap}
                         user={user}
                         onNavigate={(tab) => setActiveTab(tab)}
-                        onRequireAuth={() => openAuthView('register')}
                         onUpdateAts={(newAts, newRole) => {
                           setAtsData(newAts);
+                          const nextRole = newRole || targetRole;
+                          if (user?.isGuest || user?.uid?.startsWith('guest_')) {
+                            const updatedResume = resumeData ? { ...resumeData, targetRole: nextRole, ats: newAts } : resumeData;
+                            const updatedRoadmap = roadmap ? { ...roadmap, targetRole: nextRole, title: `30-60-90 Day Career Roadmap for ${nextRole}` } : roadmap;
+                            if (newRole) {
+                              setTargetRole(newRole);
+                              setTemporaryRoadmap(null);
+                              setResumeData(updatedResume);
+                              setRoadmap(updatedRoadmap);
+                            }
+                            saveGuestAnalysisState({
+                              resumeData: updatedResume,
+                              atsData: newAts,
+                              roadmap: updatedRoadmap,
+                              marketAnalysis,
+                              targetRole: nextRole,
+                              targetRegion
+                            });
+                            return;
+                          }
                           if (newRole) {
                             const prevRole = targetRole;
                             setTargetRole(newRole);

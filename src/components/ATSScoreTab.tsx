@@ -43,12 +43,10 @@ interface ATSScoreTabProps {
   roadmap?: any;
   user?: any;
   onNavigate?: (tab: string) => void;
-  onRequireAuth?: () => void;
   onUpdateAts?: (newAts: any, newRole?: string) => void;
 }
 
-export function ATSScoreTab({ resumeData, atsData, roadmap, user, onNavigate, onRequireAuth, onUpdateAts }: ATSScoreTabProps) {
-  const isGuestUser = Boolean(user?.isGuest || user?.uid?.startsWith('guest_') || user?.email === 'guest@careernav.ai');
+export function ATSScoreTab({ resumeData, atsData, roadmap, user, onNavigate, onUpdateAts }: ATSScoreTabProps) {
   const [resolvedFixes, setResolvedFixes] = useState<Record<number, boolean>>({});
   const [copiedRewriteIdx, setCopiedRewriteIdx] = useState<number | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
@@ -190,11 +188,6 @@ export function ATSScoreTab({ resumeData, atsData, roadmap, user, onNavigate, on
 
   const handleRunLiveReaudit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isGuestUser) {
-      toast.info("Live Re-Audit & JD Matcher is locked in Guest Mode. Sign In or Save Account to unlock unlimited re-audits!");
-      if (onRequireAuth) onRequireAuth();
-      return;
-    }
     const nextRole = (customAuditRole || evaluatedRole).trim();
     if (!nextRole) {
       toast.error("Please enter a Target Role to audit against.");
@@ -221,23 +214,13 @@ export function ATSScoreTab({ resumeData, atsData, roadmap, user, onNavigate, on
       }
       toast.success(`Live ATS Re-Audit Complete: ${freshAts.score}/100 for ${nextRole}`, { id: toastId });
     } catch (err: any) {
-      if (err?.requiresAuth && onRequireAuth) {
-        toast.info(err.message || "Sign In or Save Account to continue!", { id: toastId });
-        onRequireAuth();
-      } else {
-        toast.error(err?.message || "Live ATS re-audit failed. Please try again.", { id: toastId });
-      }
+      toast.error(err?.message || "Live ATS re-audit failed. Please try again.", { id: toastId });
     } finally {
       setIsReauditing(false);
     }
   };
 
   const handleRunLiveReauditWithRole = async (specificRole: string) => {
-    if (isGuestUser) {
-      toast.info("Role switching & Re-Audit is locked after your 1-time Guest Trial. Sign In / Save Account to unlock!");
-      if (onRequireAuth) onRequireAuth();
-      return;
-    }
     setIsReauditing(true);
     const toastId = toast.loading(`Calibrating ATS audit for "${specificRole}"...`);
     try {
@@ -255,12 +238,7 @@ export function ATSScoreTab({ resumeData, atsData, roadmap, user, onNavigate, on
       }
       toast.success(`Live ATS Re-Audit Complete: ${freshAts.score}/100 for ${specificRole}`, { id: toastId });
     } catch (err: any) {
-      if (err?.requiresAuth && onRequireAuth) {
-        toast.info(err.message || "Sign In or Save Account to continue!", { id: toastId });
-        onRequireAuth();
-      } else {
-        toast.error(err?.message || "Live ATS re-audit failed.", { id: toastId });
-      }
+      toast.error(err?.message || "Live ATS re-audit failed.", { id: toastId });
     } finally {
       setIsReauditing(false);
     }
