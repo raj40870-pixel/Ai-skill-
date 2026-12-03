@@ -29,10 +29,23 @@ interface LoginViewProps {
   onAuthSuccess?: (user: MongoUser) => Promise<void>;
   onBack: () => void;
   guestUid?: string;
+  initialMode?: 'login' | 'register';
+  isSavingGuest?: boolean;
+  guestFilename?: string;
 }
 
-export function LoginView({ onLogin, onRegister, onResetPassword, onAuthSuccess, onBack, guestUid }: LoginViewProps) {
-  const [mode, setMode] = useState<AuthMode>('login');
+export function LoginView({
+  onLogin,
+  onRegister,
+  onResetPassword,
+  onAuthSuccess,
+  onBack,
+  guestUid,
+  initialMode = 'login',
+  isSavingGuest = false,
+  guestFilename
+}: LoginViewProps) {
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -322,8 +335,8 @@ export function LoginView({ onLogin, onRegister, onResetPassword, onAuthSuccess,
             </div>
 
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-zinc-900 dark:text-zinc-100">
-              {mode === 'login' && "Welcome Back"}
-              {mode === 'register' && "Create Account"}
+              {mode === 'login' && (isSavingGuest ? "Sign In & Save Account" : "Welcome Back")}
+              {mode === 'register' && (isSavingGuest ? "Save Your Guest Account" : "Create Account")}
               {mode === 'register_otp' && "Verify Your Email"}
               {mode === 'admin_otp' && "Admin 2FA Security"}
               {mode === 'forgot_email' && "Reset Password"}
@@ -331,8 +344,8 @@ export function LoginView({ onLogin, onRegister, onResetPassword, onAuthSuccess,
             </h1>
 
             <p className="text-zinc-500 dark:text-zinc-400 text-xs sm:text-sm font-medium">
-              {mode === 'login' && "Sign in to manage your career roadmap & ATS analytics"}
-              {mode === 'register' && "Start your personalized career flight path today"}
+              {mode === 'login' && (isSavingGuest ? "Sign in to save your analyzed resume & roadmap permanently in MongoDB" : "Sign in to manage your career roadmap & ATS analytics")}
+              {mode === 'register' && (isSavingGuest ? "Create a free account to lock in & save your guest analysis to MongoDB" : "Start your personalized career flight path today")}
               {mode === 'register_otp' && (
                 <span>
                   We sent a 6-digit OTP code to <strong className="text-foreground">{email}</strong>
@@ -350,6 +363,15 @@ export function LoginView({ onLogin, onRegister, onResetPassword, onAuthSuccess,
                 </span>
               )}
             </p>
+
+            {isSavingGuest && (mode === 'login' || mode === 'register') && (
+              <div className="mt-3 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-start gap-2.5 text-left">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold leading-relaxed">
+                  <strong>Guest Session Ready to Save:</strong> {guestFilename ? `"${guestFilename}"` : "Your analyzed resume"}, ATS breakdown, and 6-month roadmap will automatically be saved to your MongoDB account once you finish!
+                </p>
+              </div>
+            )}
 
             {/* Allowed Domain Notice in Register */}
             {mode === 'register' && (

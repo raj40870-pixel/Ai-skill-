@@ -141,6 +141,13 @@ export default function App() {
   const [targetRegion, setTargetRegion] = useState<string>("Global");
   const [marketAnalysis, setMarketAnalysis] = useState<any>(null);
   const [temporaryRoadmap, setTemporaryRoadmap] = useState<any | null>(null);
+  const [authInitialMode, setAuthInitialMode] = useState<'login' | 'register'>('login');
+
+  const openAuthView = (preferredMode?: 'login' | 'register') => {
+    const isCurrentlyGuest = Boolean(user?.isGuest || getActiveGuestSession());
+    setAuthInitialMode(preferredMode || (isCurrentlyGuest ? 'register' : 'login'));
+    setAppState('auth');
+  };
 
   const handleGenerateTemporaryRoadmap = (opportunityRole: string) => {
     const userSkills = resumeData?.parsedData?.skills || resumeData?.skills || ['TypeScript', 'React', 'Node.js', 'Docker', 'AWS'];
@@ -235,7 +242,7 @@ export default function App() {
     }
   }, [appState]);
 
-  const checkUserResume = async (uid: string, passedUser?: any) => {
+  const checkUserResume = async (uid: string, passedUser?: any, preferredResumeId?: string) => {
     try {
       // Retrieve user profile XP points from the user state we already have if available
       const activeUser = passedUser || user;
@@ -273,8 +280,10 @@ export default function App() {
         })
         .sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
 
-      // 1. If user just scanned a resume as a guest (on Landing Page), prioritize importing it immediately
-      const pendingGuestStr = sessionStorage.getItem('pending_guest_resume') || localStorage.getItem('careernav_guest_pending_resume');
+      // 1. If user just scanned a resume as a guest (on Landing Page) and hasn't analyzed it yet, prioritize importing it
+      const pendingGuestStr = !preferredResumeId
+        ? (sessionStorage.getItem('pending_guest_resume') || localStorage.getItem('careernav_guest_pending_resume'))
+        : null;
       if (pendingGuestStr) {
         try {
           const pendingGuest = JSON.parse(pendingGuestStr);
@@ -292,7 +301,7 @@ export default function App() {
                 matchPercent: r.matchPercent || r.match_percent || 80,
                 reason: r.reason || "High transferability"
               })) : undefined
-            });
+            }, activeUser);
             return;
           }
         } catch (e) {
@@ -301,8 +310,8 @@ export default function App() {
       }
 
       if (validResumesList.length > 0) {
-        // Retrieve the saved active resume ID for this user from localStorage
-        const savedActiveId = localStorage.getItem(`careernav_active_resume_id_${uid}`);
+        // Retrieve the saved active resume ID for this user from localStorage or explicit migrated ID
+        const savedActiveId = preferredResumeId || localStorage.getItem(`careernav_active_resume_id_${uid}`);
         let selectedResume = validResumesList[0];
         if (savedActiveId) {
           const matched = validResumesList.find(r => r.id === savedActiveId);
@@ -345,6 +354,38 @@ export default function App() {
     }
   };
 
+  const migrateGuestAnalysisToRealUser = async (authUser: MongoUser): Promise<string | undefined> => {
+    try {
+      const cached = loadGuestAnalysisState();
+      const wasGuest = Boolean(user?.isGuest || getActiveGuestSession() || cached?.resumeData);
+      if (!wasGuest) return undefined;
+
+      const sourceResume = cached?.resumeData || (resumeData?.isGuest || user?.isGuest ? resumeData : null);
+      if (!sourceResume || !sourceResume.text) return undefined;
+
+      const imported = await mongoApi.importGuestAnalysis(authUser.uid, {
+        resumeData: sourceResume,
+        atsData: cached?.atsData || atsData,
+        roadmap: cached?.roadmap || roadmap,
+        marketAnalysis: cached?.marketAnalysis || marketAnalysis,
+        targetRole: cached?.targetRole || targetRole
+      });
+
+      const savedId = imported?.resume?.id || imported?.resume?._id;
+      if (savedId) {
+        localStorage.setItem(`careernav_active_resume_id_${authUser.uid}`, savedId);
+        try {
+          sessionStorage.removeItem('pending_guest_resume');
+          localStorage.removeItem('careernav_guest_pending_resume');
+        } catch {}
+        return savedId;
+      }
+    } catch (migErr: any) {
+      console.warn("[SaveAccount] Guest analysis migration warning:", migErr?.message || migErr);
+    }
+    return undefined;
+  };
+
   const login = async (emailInput: string, passwordInput: string, adminOtp?: string) => {
     try {
       const res = await mongoApi.login(emailInput, passwordInput, user?.uid, adminOtp);
@@ -352,10 +393,11 @@ export default function App() {
         return res;
       }
       localStorage.removeItem('careernav_guest_user');
+      const migratedResumeId = res.user ? await migrateGuestAnalysisToRealUser(res.user) : undefined;
       setUser(res.user);
-      await checkUserResume(res.user.uid, res.user);
       clearGuestSession();
-      toast.success("Successfully logged in!");
+      await checkUserResume(res.user.uid, res.user, migratedResumeId);
+      toast.success(migratedResumeId ? "Signed in & Guest Analysis saved to MongoDB!" : "Successfully logged in!");
       return res;
     } catch (err: any) {
       console.error("Login Error:", err);
@@ -371,10 +413,11 @@ export default function App() {
       if (res.token) {
         mongoApi.setToken(res.token);
       }
+      const migratedResumeId = res.user ? await migrateGuestAnalysisToRealUser(res.user) : undefined;
       setUser(res.user);
-      await checkUserResume(res.user.uid, res.user);
       clearGuestSession();
-      toast.success("Account created successfully!");
+      await checkUserResume(res.user.uid, res.user, migratedResumeId);
+      toast.success(migratedResumeId ? "Account saved! Your resume & roadmap are now stored in MongoDB." : "Account created successfully!");
     } catch (err: any) {
       console.error("Registration Error:", err);
       toast.error(err.message || "Registration failed. Try again.");
@@ -1037,7 +1080,7 @@ export default function App() {
                 if (user && !user.isGuest) {
                   setAppState('dashboard');
                 } else {
-                  setAppState('auth');
+                  openAuthView(user?.isGuest ? 'register' : 'login');
                 }
               }} 
               onGuestStart={handleGuestStart}
@@ -1062,11 +1105,18 @@ export default function App() {
               onBack={() => setAppState('landing')} 
               onResetPassword={handleResetPassword}
               guestUid={user?.uid || getActiveGuestSession()?.uid}
+              initialMode={authInitialMode}
+              isSavingGuest={Boolean((user?.isGuest || getActiveGuestSession()) && (resumeData?.text || loadGuestAnalysisState()?.resumeData?.text))}
+              guestFilename={resumeData?.filename || loadGuestAnalysisState()?.resumeData?.filename}
               onAuthSuccess={async (authUser) => {
                 localStorage.removeItem('careernav_guest_user');
+                const migratedResumeId = await migrateGuestAnalysisToRealUser(authUser);
                 setUser(authUser);
-                await checkUserResume(authUser.uid, authUser);
                 clearGuestSession();
+                await checkUserResume(authUser.uid, authUser, migratedResumeId);
+                if (migratedResumeId) {
+                  toast.success("Account saved! Your resume & roadmap are now permanently stored in MongoDB.");
+                }
               }}
             />
           </motion.div>
@@ -1115,7 +1165,7 @@ export default function App() {
                 if (tab === 'logout') {
                   logout();
                 } else if (tab === 'register_account') {
-                  setAppState('auth');
+                  openAuthView('register');
                 } else if (tab === 'support') {
                   setIsSupportDeskOpen(true);
                 } else {
@@ -1132,15 +1182,15 @@ export default function App() {
                     <div className="flex items-center gap-2 font-semibold text-foreground">
                       <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
                       <span>
-                        <strong>Guest Mode Active (1-Time Free Trial):</strong> This temporary guest session clears when you close your browser. Sign in to save your resume, ATS score &amp; roadmap permanently!
+                        <strong>Guest Mode Active (1-Time Free Trial):</strong> Temporary browser session only (not saved in MongoDB). Save your account before closing to store permanently!
                       </span>
                     </div>
                     <Button
                       size="sm"
-                      onClick={() => setAppState('auth')}
+                      onClick={() => openAuthView('register')}
                       className="h-7 px-3 rounded-lg bg-primary text-white font-bold text-[11px] shrink-0 cursor-pointer"
                     >
-                      Sign In / Create Account
+                      Save Account / Sign In
                     </Button>
                   </div>
                 </div>
@@ -1169,7 +1219,7 @@ export default function App() {
                   )}
                   {activeTab === 'mentorship' && (
                     <motion.div key="mentorship" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-                      <MentorshipTab user={user} onRequireAuth={() => setAppState('auth')} />
+                      <MentorshipTab user={user} onRequireAuth={() => openAuthView('register')} />
                     </motion.div>
                   )}
                   {activeTab === 'ats' && (
@@ -1179,7 +1229,8 @@ export default function App() {
                         atsData={atsData} 
                         roadmap={temporaryRoadmap || roadmap}
                         user={user}
-                        onNavigate={(tab) => setActiveTab(tab)} 
+                        onNavigate={(tab) => setActiveTab(tab)}
+                        onRequireAuth={() => openAuthView('register')}
                         onUpdateAts={(newAts, newRole) => {
                           setAtsData(newAts);
                           if (newRole) {
@@ -1188,7 +1239,7 @@ export default function App() {
                             setTemporaryRoadmap(null);
                             setResumeData((prev: any) => prev ? { ...prev, targetRole: newRole, ats: newAts } : prev);
                             setRoadmap((prev: any) => prev ? { ...prev, targetRole: newRole, title: `30-60-90 Day Career Roadmap for ${newRole}` } : prev);
-                            if (newRole.toLowerCase().trim() !== (prevRole || '').toLowerCase().trim() && user?.uid && resumeData?.parsedData) {
+                            if (newRole.toLowerCase().trim() !== (prevRole || '').toLowerCase().trim() && user?.uid && !user?.isGuest && !user.uid.startsWith('guest_') && resumeData?.parsedData) {
                               const currentRole = resumeData?.parsedData?.experience?.[0]?.role || newRole;
                               const yoe = resumeData?.parsedData?.experience?.[0]?.years || 2;
                               geminiService.generateRoadmap(resumeData.parsedData, currentRole, newRole, yoe, user.uid)
@@ -1252,6 +1303,7 @@ export default function App() {
                         userId={user?.uid || ''} 
                         onSuccess={handleUploadSuccess} 
                         onNavigate={(tab) => setActiveTab(tab)}
+                        onRequireAuth={() => openAuthView('register')}
                         isAdmin={Boolean(
                           user?.email && user.email.toLowerCase().trim() === "kamaljit444501@gmail.com"
                         )}
@@ -1267,6 +1319,7 @@ export default function App() {
                         onDeleteResume={handleDeleteResume}
                         onClearAllHistory={handleClearAllHistory}
                         onNavigate={(tab) => setActiveTab(tab)}
+                        onRequireAuth={() => openAuthView('register')}
                         isAdmin={Boolean(
                           user?.email && user.email.toLowerCase().trim() === "kamaljit444501@gmail.com"
                         )}
@@ -1284,7 +1337,7 @@ export default function App() {
                   )}
                   {activeTab === 'profile' && (
                     <motion.div key="profile" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-                      <ProfileTab user={user} resumeData={resumeData} onUserUpdate={setUser} />
+                      <ProfileTab user={user} resumeData={resumeData} onUserUpdate={setUser} onRequireAuth={() => openAuthView('register')} />
                     </motion.div>
                   )}
                   {activeTab === 'settings' && (
@@ -1293,10 +1346,11 @@ export default function App() {
                         userId={user?.uid || ''}
                         selectedModel={selectedModel}
                         onNavigate={(tab) => setActiveTab(tab)}
+                        onRequireAuth={() => openAuthView('register')}
                         onModelChange={async (newModel) => {
                           setSelectedModel(newModel);
                           localStorage.setItem('careernav_ai_model', newModel);
-                          if (user?.uid) {
+                          if (user?.uid && !user?.isGuest && !user.uid.startsWith('guest_')) {
                             try {
                               const prefData = await mongoApi.getPreferences(user.uid);
                               await mongoApi.savePreferences(user.uid, {

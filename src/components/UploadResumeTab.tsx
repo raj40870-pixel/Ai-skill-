@@ -7,10 +7,11 @@ interface UploadResumeTabProps {
   userId: string;
   onSuccess: (data: any) => void;
   onNavigate?: (tab: string) => void;
+  onRequireAuth?: () => void;
   isAdmin?: boolean;
 }
 
-export function UploadResumeTab({ userId, onSuccess, onNavigate, isAdmin }: UploadResumeTabProps) {
+export function UploadResumeTab({ userId, onSuccess, onNavigate, onRequireAuth, isAdmin }: UploadResumeTabProps) {
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 mr-4">
@@ -27,7 +28,7 @@ export function UploadResumeTab({ userId, onSuccess, onNavigate, isAdmin }: Uplo
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-8">
           <Card className="glass border-none rounded-[2.5rem] p-1 bg-card/60 overflow-hidden shadow-xl border border-border/50">
-            <ResumeUpload onSuccess={onSuccess} userId={userId} onNavigate={onNavigate} isAdmin={isAdmin} />
+            <ResumeUpload onSuccess={onSuccess} userId={userId} onNavigate={onNavigate} onRequireAuth={onRequireAuth} isAdmin={isAdmin} />
           </Card>
         </div>
 

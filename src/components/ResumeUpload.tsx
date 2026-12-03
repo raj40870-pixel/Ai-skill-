@@ -23,13 +23,14 @@ import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/src/lib/utils';
 import { mongoApi } from '../lib/mongoApi';
-import { hasLocalGuestScanUsed } from '../lib/guestSession';
+import { hasLocalGuestScanUsed, checkGuestEligibility, getDeviceFingerprint, markLocalGuestScanUsed } from '../lib/guestSession';
 import { toast } from 'sonner';
 
 interface ResumeUploadProps {
   onSuccess: (data: any) => void;
   userId: string;
   onNavigate?: (tab: string) => void;
+  onRequireAuth?: () => void;
   isAdmin?: boolean;
 }
 
@@ -126,7 +127,9 @@ const prepareFilePayload = async (file: File): Promise<{ base64: string; mimeTyp
 
 const FREE_RESUME_LIMIT = 10;
 
-export function ResumeUpload({ onSuccess, userId, onNavigate, isAdmin }: ResumeUploadProps) {
+export function ResumeUpload({ onSuccess, userId, onNavigate, onRequireAuth, isAdmin }: ResumeUploadProps) {
+  const isGuestUser = Boolean(!userId || userId.startsWith('guest_') || userId.startsWith('temp_'));
+  const [isGuestLocked, setIsGuestLocked] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [status, setStatus] = useState<'idle' | 'uploading' | 'parsing' | 'success' | 'error'>('idle');
   const [progress, setProgress] = useState(0);
@@ -162,6 +165,18 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, isAdmin }: ResumeU
       try {
         setLoadingCount(true);
         setLoadingUsage(true);
+        if (isGuestUser) {
+          const eligibility = await checkGuestEligibility();
+          if (!active) return;
+          setSavedCount(0);
+          setUsage({
+            availableCredits: eligibility.allowed ? 1 : 0,
+            limit: 1,
+            plan: 'GUEST_TRIAL'
+          });
+          setIsGuestLocked(!eligibility.allowed || eligibility.guest_free_scan_used);
+          return;
+        }
         const [listResult, usageRes] = await Promise.all([
           mongoApi.getResumes(userId).catch(() => []),
           fetch(`${BASE_URL}/api/users/${userId}/usage`).catch(() => null)
@@ -183,13 +198,13 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, isAdmin }: ResumeU
     }
     checkQuotaAndUsage();
     return () => { active = false; };
-  }, [userId]);
+  }, [userId, isGuestUser]);
 
   const handleFile = async (file: File) => {
     if (!file) return;
 
-    const isGuestUser = userId.startsWith('guest_');
-    if (isGuestUser && hasLocalGuestScanUsed()) {
+    if (isGuestUser && (isGuestLocked || hasLocalGuestScanUsed())) {
+      setIsGuestLocked(true);
       toast.error("1-Time Free Guest Analysis Already Used! Please Sign In or Create a Free Account to scan another resume.");
       setError("You have already used your 1-time free Guest Analysis on this browser/device. Sign in or create a free account to analyze more resumes and save your history permanently.");
       setStatus('error');
@@ -267,13 +282,18 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, isAdmin }: ResumeU
       }, 1500);
 
       // Document Text Extraction & Gemini AI Deep Analysis
+      const deviceFingerprint = getDeviceFingerprint();
       const res = await fetch(`${BASE_URL}/api/resume/parse-text`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          ...mongoApi.getHeaders(),
+          'x-device-fingerprint': deviceFingerprint
+        },
         body: JSON.stringify({
           base64,
           mimeType,
-          filename: file.name
+          filename: file.name,
+          deviceFingerprint
         })
       });
 
@@ -282,7 +302,11 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, isAdmin }: ResumeU
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({ error: "Server error" }));
-        throw new Error(errorData.error || "Failed to analyze document.");
+        if (errorData.requiresAuth || errorData.guest_free_scan_used) {
+          markLocalGuestScanUsed();
+          setIsGuestLocked(true);
+        }
+        throw new Error(errorData.message || errorData.error || "Failed to analyze document.");
       }
 
       const result = await res.json();
@@ -355,7 +379,38 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, isAdmin }: ResumeU
       }}
     >
       <AnimatePresence mode="wait">
-        {status === 'idle' && (
+        {status === 'idle' && isGuestUser && isGuestLocked && (
+          <motion.div
+            key="guest_locked"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="space-y-5 max-w-lg mx-auto py-4"
+          >
+            <div className="w-20 h-20 rounded-3xl bg-amber-500/15 text-amber-600 flex items-center justify-center mx-auto border border-amber-500/30">
+              <Sparkles className="w-10 h-10" />
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-2xl font-black tracking-tight text-foreground">
+                1-Time Free Guest Scan Used
+              </h3>
+              <p className="text-muted-foreground text-xs sm:text-sm font-medium leading-relaxed">
+                This device/browser has already completed its 1-time free Guest Analysis. Sign in or create a free account to analyze more resumes and save your work in MongoDB!
+              </p>
+            </div>
+            {onRequireAuth && (
+              <Button
+                size="lg"
+                onClick={onRequireAuth}
+                className="rounded-2xl h-12 px-8 bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white font-black shadow-lg shadow-primary/25 cursor-pointer"
+              >
+                Sign In / Save Account
+              </Button>
+            )}
+          </motion.div>
+        )}
+
+        {status === 'idle' && !(isGuestUser && isGuestLocked) && (
           <motion.div 
             key="idle"
             initial={{ opacity: 0, y: 10 }}
@@ -541,14 +596,23 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, isAdmin }: ResumeU
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-3 pt-2">
-              <Button 
-                variant="outline" 
-                onClick={() => setStatus('idle')} 
-                className="rounded-xl font-bold cursor-pointer"
-              >
-                Try Again
-              </Button>
-              {onNavigate && (
+              {isGuestUser && (isGuestLocked || hasLocalGuestScanUsed()) && onRequireAuth ? (
+                <Button
+                  onClick={onRequireAuth}
+                  className="rounded-xl font-bold cursor-pointer bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white"
+                >
+                  Sign In / Save Account
+                </Button>
+              ) : (
+                <Button 
+                  variant="outline" 
+                  onClick={() => setStatus('idle')} 
+                  className="rounded-xl font-bold cursor-pointer"
+                >
+                  Try Again
+                </Button>
+              )}
+              {onNavigate && !isGuestUser && (
                 <Button 
                   onClick={() => onNavigate('history')} 
                   className="rounded-xl font-bold cursor-pointer bg-primary text-primary-foreground gap-2"

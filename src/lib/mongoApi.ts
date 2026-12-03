@@ -64,7 +64,9 @@ class MongoApiService {
   private tokenKey = 'careernav_jwt_token';
 
   private isValidUid(uid: string): boolean {
-    return !!uid && uid !== 'undefined' && uid !== 'null' && uid.trim() !== '';
+    if (!uid || uid === 'undefined' || uid === 'null') return false;
+    const clean = uid.trim();
+    return Boolean(clean && !clean.startsWith('guest_') && !clean.startsWith('temp_'));
   }
 
   setToken(token: string) {
@@ -336,6 +338,29 @@ class MongoApiService {
       console.error('Error saving XP:', err);
       return { xpPoints, streak };
     }
+  }
+
+  async importGuestAnalysis(
+    uid: string,
+    payload: {
+      resumeData: any;
+      atsData?: any;
+      roadmap?: any;
+      marketAnalysis?: any;
+      targetRole?: string;
+    }
+  ): Promise<{ success: boolean; resume: any; ats?: any; roadmap?: any; alreadySaved?: boolean } | null> {
+    if (!this.isValidUid(uid)) return null;
+    const response = await fetch(`${BASE_URL}/api/users/${uid}/import-guest-analysis`, {
+      method: 'POST',
+      headers: this.getHeaders(),
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to save guest analysis to account');
+    }
+    return data;
   }
 
   async saveResume(uid: string, text: string, filename: string, parsedData: any, targetRole: string): Promise<any> {

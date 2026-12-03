@@ -29,9 +29,11 @@ interface SettingsTabProps {
   selectedModel?: string;
   onModelChange?: (model: string) => void;
   onNavigate?: (tab: string) => void;
+  onRequireAuth?: () => void;
 }
 
-export function SettingsTab({ userId, onNavigate }: SettingsTabProps) {
+export function SettingsTab({ userId, onNavigate, onRequireAuth }: SettingsTabProps) {
+  const isGuestUser = Boolean(!userId || userId.startsWith('guest_') || userId.startsWith('temp_'));
   const [notifications, setNotifications] = useState(true);
   const [clearing, setClearing] = useState(false);
   const [resumeCount, setResumeCount] = useState<number>(0);
@@ -42,8 +44,15 @@ export function SettingsTab({ userId, onNavigate }: SettingsTabProps) {
 
   useEffect(() => {
     async function loadUsage() {
-      if (!userId) {
+      if (!userId || userId.startsWith('guest_') || userId.startsWith('temp_')) {
         setResumeCount(0);
+        setUsageStats({
+          plan: 'GUEST_TRIAL',
+          analysisCount: 1,
+          availableCredits: 0,
+          resetDate: new Date().toISOString(),
+          limit: 1
+        });
         setLoadingUsage(false);
         return;
       }
@@ -119,27 +128,38 @@ export function SettingsTab({ userId, onNavigate }: SettingsTabProps) {
             <div className="flex items-center gap-2">
               <span className={`w-2.5 h-2.5 rounded-full ${isUnlimited ? 'bg-primary' : 'bg-emerald-500'} animate-pulse`} />
               <h3 className="font-black text-sm text-foreground">
-                {isFounderAccount ? 'Founder / System Administrator' : usageStats?.plan === 'PREMIUM' ? 'Premium Tier Plan' : 'Standard Free Plan'}
+                {isGuestUser ? 'Temporary Guest Mode (Session Only)' : isFounderAccount ? 'Founder / System Administrator' : usageStats?.plan === 'PREMIUM' ? 'Premium Tier Plan' : 'Standard Free Plan'}
               </h3>
             </div>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 text-[11px] font-extrabold flex items-center gap-1">
                 <RotateCcw className="w-3 h-3" />
-                {isFounderAccount ? 'Unlimited Bypass' : '7-Day Cycle'}
+                {isGuestUser ? '1-Time Guest Pass' : isFounderAccount ? 'Unlimited Bypass' : '7-Day Cycle'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 text-[11px] font-extrabold">
-                {isFounderAccount ? 'Founder Admin' : usageStats?.plan === 'PREMIUM' ? '$ Premium' : '$0 / Free'}
+                {isGuestUser ? 'Temporary' : isFounderAccount ? 'Founder Admin' : usageStats?.plan === 'PREMIUM' ? '$ Premium' : '$0 / Free'}
               </span>
             </div>
           </div>
 
           <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
-            {isFounderAccount 
+            {isGuestUser
+              ? 'Guest accounts stay in your browser session only and are locked after 1 free resume analysis. Save your account to store resumes & roadmaps permanently in MongoDB and unlock 3 scans per 7 days.'
+              : isFounderAccount 
               ? 'Complete system administrative access. Analysis bypass enabled. All history limits removed.'
               : usageStats?.plan === 'PREMIUM' 
               ? 'Unlimited resume analyses, deep reasoning Pro models, and priority career intelligence access.'
               : 'Free access to 3 scans every 7 days, ATS scoring, and custom career roadmaps.'}
           </p>
+          {isGuestUser && onRequireAuth && (
+            <Button
+              size="sm"
+              onClick={onRequireAuth}
+              className="rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white font-bold text-xs cursor-pointer"
+            >
+              Sign In / Save Account to MongoDB
+            </Button>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
             {/* Analysis Limit */}

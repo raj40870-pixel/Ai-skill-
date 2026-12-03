@@ -367,14 +367,24 @@ export function Header({ activeTab, onTabChange, onLogout, user }: HeaderProps) 
 
               {/* Bottom Drawer Actions */}
               <div className="p-4 border-t border-gray-100 bg-gray-50">
-                <Button
-                  variant="ghost"
-                  onClick={onLogout}
-                  className="w-full flex items-center justify-center gap-2 text-red-600 hover:bg-red-50 hover:text-red-700 bg-red-50/30 rounded-xl py-3 font-semibold text-sm"
-                >
-                  <LogOut className="w-4 h-4 shrink-0" />
-                  <span>Sign Out</span>
-                </Button>
+                {user?.isGuest ? (
+                  <Button
+                    onClick={() => handleNavClick('register_account')}
+                    className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white rounded-xl py-3 font-bold text-sm"
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>Sign In / Save Account</span>
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    onClick={onLogout}
+                    className="w-full flex items-center justify-center gap-2 text-red-600 hover:bg-red-50 hover:text-red-700 bg-red-50/30 rounded-xl py-3 font-semibold text-sm"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    <span>Sign Out</span>
+                  </Button>
+                )}
               </div>
             </motion.div>
           </>

@@ -200,41 +200,62 @@ export const geminiService = {
 
   async getATSScore(resumeText: string, jobTitle: string = "General", uid?: string, jobDescription?: string, resumeId?: string): Promise<ATSResult> {
     const model = getActiveAIModel();
+    const deviceFingerprint = getDeviceFingerprint();
     const res = await fetch(`${BASE_URL}/api/resume/ats`, {
       method: 'POST',
-      headers: mongoApi.getHeaders(),
-      body: JSON.stringify({ text: resumeText, jobTitle, jobDescription, model, uid, resumeId })
+      headers: {
+        ...mongoApi.getHeaders(),
+        'x-device-fingerprint': deviceFingerprint
+      },
+      body: JSON.stringify({ text: resumeText, jobTitle, jobDescription, model, uid, resumeId, deviceFingerprint })
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error || "Failed to calculate ATS score");
+      const err: any = new Error(errData.message || errData.error || "Failed to calculate ATS score");
+      err.requiresAuth = Boolean(errData.requiresAuth || errData.guest_free_scan_used);
+      err.guestUsed = Boolean(errData.guest_free_scan_used);
+      throw err;
     }
     return res.json();
   },
 
   async guestScan(payload: { text?: string; base64?: string; mimeType?: string; filename?: string }): Promise<any> {
+    const deviceFingerprint = getDeviceFingerprint();
     const res = await fetch(`${BASE_URL}/api/resume/guest-scan`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-fingerprint': deviceFingerprint
+      },
+      body: JSON.stringify({ ...payload, deviceFingerprint })
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error || "Guest scan failed");
+      const err: any = new Error(errData.message || errData.error || "Guest scan failed");
+      err.requiresAuth = Boolean(errData.requiresAuth || errData.guest_free_scan_used);
+      err.guestUsed = Boolean(errData.guest_free_scan_used);
+      throw err;
     }
     return res.json();
   },
 
   async generateRoadmap(parsedResume: ParsedResume, currentRole: string, targetRole: string, yoe: number, uid?: string): Promise<any> {
     const model = getActiveAIModel();
+    const deviceFingerprint = getDeviceFingerprint();
     const res = await fetch(`${BASE_URL}/api/resume/roadmap`, {
       method: 'POST',
-      headers: mongoApi.getHeaders(),
-      body: JSON.stringify({ parsedResume, currentRole, targetRole, yoe, model, uid })
+      headers: {
+        ...mongoApi.getHeaders(),
+        'x-device-fingerprint': deviceFingerprint
+      },
+      body: JSON.stringify({ parsedResume, currentRole, targetRole, yoe, model, uid, deviceFingerprint })
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error || "Failed to generate roadmap");
+      const err: any = new Error(errData.message || errData.error || "Failed to generate roadmap");
+      err.requiresAuth = Boolean(errData.requiresAuth || errData.guest_free_scan_used);
+      err.guestUsed = Boolean(errData.guest_free_scan_used);
+      throw err;
     }
     return res.json();
   },

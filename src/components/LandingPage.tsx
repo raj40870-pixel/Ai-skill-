@@ -34,7 +34,8 @@ import { getUserAvatar, getUserCleanName } from '../lib/utils';
 import { LegalAndInfoModal, ModalType } from './LegalAndInfoModal';
 import { SupportDeskModal } from './SupportDeskModal';
 import { geminiService } from '../services/geminiService';
-import { checkGuestEligibility, setPendingGuestCookieMarker } from '../lib/guestSession';
+import { mongoApi } from '../lib/mongoApi';
+import { checkGuestEligibility, setPendingGuestCookieMarker, getDeviceFingerprint, markLocalGuestScanUsed } from '../lib/guestSession';
 import { toast } from 'sonner';
 
 const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
@@ -198,11 +199,15 @@ export function LandingPage({ onStart, onGuestStart, user, onGoToDashboard, hide
       const { base64, mimeType } = await prepareFilePayload(file);
 
       // If already logged in, run standard text parse and upload
-      if (user && user.uid && user.email !== 'guest@careernav.ai') {
+      if (user && user.uid && !user.isGuest && user.email !== 'guest@careernav.ai') {
+        const deviceFingerprint = getDeviceFingerprint();
         const res = await fetch(`${BASE_URL}/api/resume/parse-text`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ base64, mimeType, filename: file.name })
+          headers: {
+            ...mongoApi.getHeaders(),
+            'x-device-fingerprint': deviceFingerprint
+          },
+          body: JSON.stringify({ base64, mimeType, filename: file.name, deviceFingerprint })
         });
         const data = await res.json();
         if (!res.ok || !data.text) {
@@ -216,7 +221,17 @@ export function LandingPage({ onStart, onGuestStart, user, onGoToDashboard, hide
         return;
       }
 
-      // Guest Visitor: Call fast real-time guest scan API (0 MongoDB records created)
+      // Guest Visitor: Enforce 1-Time Guest Lock before scanning
+      const eligibility = await checkGuestEligibility();
+      if (!eligibility.allowed || eligibility.guest_free_scan_used) {
+        clearInterval(stepInterval);
+        setIsScanning(false);
+        toast.info("Your 1-time free Guest Analysis has already been used on this device/network. Please Sign In or Create a Free Account!");
+        onStart();
+        return;
+      }
+
+      // Guest Visitor: Call fast real-time guest scan API (0 MongoDB user/resume records created)
       const guestData = await geminiService.guestScan({ base64, mimeType, filename: file.name });
       clearInterval(stepInterval);
 
@@ -257,7 +272,13 @@ export function LandingPage({ onStart, onGuestStart, user, onGoToDashboard, hide
     } catch (err: any) {
       clearInterval(stepInterval);
       console.error("Instant scan error:", err);
-      toast.error(err.message || "Failed to scan file. You can try the sample resume.");
+      if (err?.requiresAuth || err?.guestUsed) {
+        markLocalGuestScanUsed();
+        toast.info(err.message || "Free guest scan already used on this device. Please Sign In!");
+        onStart();
+      } else {
+        toast.error(err.message || "Failed to scan file. You can try the sample resume.");
+      }
     } finally {
       setIsScanning(false);
     }
@@ -426,9 +447,19 @@ export function LandingPage({ onStart, onGuestStart, user, onGoToDashboard, hide
                       />
                     </div>
                     <span className="text-[10px] font-black uppercase text-muted-foreground tracking-wider truncate">
-                      {getUserCleanName(user)}
+                      {user.isGuest ? 'Guest Trial' : getUserCleanName(user)}
                     </span>
                   </div>
+                  {user.isGuest && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={onStart}
+                      className="rounded-full px-4 border-primary/30 text-primary font-black text-xs h-10 cursor-pointer"
+                    >
+                      Sign In / Save
+                    </Button>
+                  )}
                   <Button 
                     onClick={onGoToDashboard}
                     className="bg-gradient-to-r from-[#7C3AED] to-[#2563EB] hover:opacity-90 transition-opacity rounded-full px-6 border-none text-white font-black text-xs h-10 flex items-center gap-1.5 cursor-pointer shadow-lg shadow-primary/20"

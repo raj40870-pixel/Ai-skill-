@@ -31,9 +31,11 @@ interface ProfileTabProps {
   user: any;
   resumeData: any;
   onUserUpdate?: (user: any) => void;
+  onRequireAuth?: () => void;
 }
 
-export function ProfileTab({ user, resumeData, onUserUpdate }: ProfileTabProps) {
+export function ProfileTab({ user, resumeData, onUserUpdate, onRequireAuth }: ProfileTabProps) {
+  const isGuestUser = Boolean(user?.isGuest || user?.uid?.startsWith('guest_') || user?.email === 'guest@careernav.ai');
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -91,6 +93,18 @@ export function ProfileTab({ user, resumeData, onUserUpdate }: ProfileTabProps) 
       }));
 
       try {
+        if (isGuestUser) {
+          setPreferences(prev => ({
+            ...prev,
+            fullname: 'Guest Explorer',
+            targetRole: resumeData?.targetRole || parsed.experience?.[0]?.role || prev.targetRole,
+            experienceYears: String(parsed.experience?.[0]?.years || prev.experienceYears),
+            academicFoundation: initialAcademicFoundation,
+            skills: initialSkills,
+            experience: initialExperience
+          }));
+          return;
+        }
         const loadedData = await mongoApi.getPreferences(user.uid);
         if (loadedData && Object.keys(loadedData).length > 0) {
           setPreferences(prev => ({
@@ -221,6 +235,11 @@ export function ProfileTab({ user, resumeData, onUserUpdate }: ProfileTabProps) 
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isGuestUser) {
+      toast.info("Temporary Guest profiles cannot be saved to MongoDB. Sign In or Create an Account to save!");
+      if (onRequireAuth) onRequireAuth();
+      return;
+    }
     setIsSaving(true);
     
     // Normalize social URLs so they are fully qualified valid absolute links and contain no undefined
@@ -279,11 +298,23 @@ export function ProfileTab({ user, resumeData, onUserUpdate }: ProfileTabProps) 
           </p>
         </div>
         <Button 
-          onClick={() => setIsEditing(!isEditing)}
+          onClick={() => {
+            if (isGuestUser) {
+              toast.info("Sign In or Create a Free Account to customize & save your profile permanently!");
+              if (onRequireAuth) onRequireAuth();
+              return;
+            }
+            setIsEditing(!isEditing);
+          }}
           variant={isEditing ? 'outline' : 'default'}
           className={`rounded-2xl px-6 h-12 flex items-center gap-2 font-bold cursor-pointer transition-all hover:scale-[1.02] ${!isEditing ? 'bg-primary text-white shadow-lg shadow-primary/20' : ''}`}
         >
-          {isEditing ? (
+          {isGuestUser ? (
+            <>
+              <Sparkles className="w-4 h-4" />
+              Save Account to Edit
+            </>
+          ) : isEditing ? (
             <>
               Cancel Edit
             </>

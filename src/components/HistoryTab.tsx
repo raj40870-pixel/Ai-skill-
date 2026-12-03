@@ -40,6 +40,7 @@ interface HistoryTabProps {
   onDeleteResume?: (deletedResumeId: string) => void;
   onClearAllHistory?: () => void;
   onNavigate?: (tab: string) => void;
+  onRequireAuth?: () => void;
   isAdmin?: boolean;
 }
 
@@ -50,8 +51,10 @@ export function HistoryTab({
   onDeleteResume, 
   onClearAllHistory,
   onNavigate,
+  onRequireAuth,
   isAdmin
 }: HistoryTabProps) {
+  const isGuestUser = !userId || userId.startsWith('guest_') || userId.startsWith('temp_');
   const [historyList, setHistoryList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -68,7 +71,7 @@ export function HistoryTab({
       setLoading(true);
       console.log(`[HistoryTab] Fetching history for userId: ${userId || 'EMPTY'}`);
       
-      if (!userId) {
+      if (!userId || userId.startsWith('guest_') || userId.startsWith('temp_')) {
         setHistoryList([]);
         setLoading(false);
         return;
@@ -217,7 +220,30 @@ export function HistoryTab({
       </header>
 
       {/* Main Content Area */}
-      {loading ? (
+      {isGuestUser ? (
+        <Card className="p-10 sm:p-14 text-center rounded-[2.5rem] border border-amber-500/30 bg-amber-500/5 space-y-5 shadow-sm">
+          <div className="w-16 h-16 rounded-2xl bg-amber-500/15 text-amber-600 flex items-center justify-center mx-auto border border-amber-500/30">
+            <Sparkles className="w-8 h-8" />
+          </div>
+          <div className="space-y-2 max-w-lg mx-auto">
+            <h3 className="text-2xl font-black tracking-tight text-foreground">
+              Career History Locked in Guest Mode
+            </h3>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Your temporary Guest Account only stays in this browser session and is not saved in MongoDB. Create a free account or sign in to save this resume, ATS score, and 6-month roadmap permanently!
+            </p>
+          </div>
+          {onRequireAuth && (
+            <Button
+              size="lg"
+              onClick={onRequireAuth}
+              className="rounded-2xl bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white font-black px-8 h-12 shadow-lg shadow-primary/20 cursor-pointer"
+            >
+              Sign In / Save Account to MongoDB
+            </Button>
+          )}
+        </Card>
+      ) : loading ? (
         <div className="py-24 text-center flex flex-col items-center justify-center space-y-4">
           <div className="w-12 h-12 rounded-full border-4 border-primary border-t-transparent animate-spin" />
           <p className="text-muted-foreground font-medium italic">Scanning cloud career ledger...</p>
