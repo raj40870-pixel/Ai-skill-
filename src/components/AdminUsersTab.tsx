@@ -38,7 +38,7 @@ import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'motion/react';
 
 const FOUNDER_EMAIL = "kamaljit444501@gmail.com";
-const ADMIN_EMAILS = [FOUNDER_EMAIL, "raj40870@gmail.com"];
+const ADMIN_EMAILS = [FOUNDER_EMAIL];
 
 function cn(...classes: any[]) {
   return classes.filter(Boolean).join(' ');

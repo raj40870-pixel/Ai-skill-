@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { toast } from 'sonner';
 import { mongoApi } from '../lib/mongoApi';
+import { checkGuestEligibility } from '../lib/guestSession';
 
 interface SettingsTabProps {
   userId?: string;
@@ -45,26 +46,39 @@ export function SettingsTab({ userId, onNavigate, onRequireAuth }: SettingsTabPr
   useEffect(() => {
     async function loadUsage() {
       if (!userId || userId.startsWith('guest_') || userId.startsWith('temp_')) {
-        setResumeCount(0);
-        setUsageStats({
-          plan: 'GUEST_TRIAL',
-          analysisCount: 1,
-          availableCredits: 0,
-          resetDate: new Date().toISOString(),
-          limit: 1
-        });
-        setLoadingUsage(false);
+        try {
+          setLoadingUsage(true);
+          const eligibility = await checkGuestEligibility();
+          setResumeCount(0);
+          setUsageStats({
+            plan: 'GUEST_TRIAL',
+            analysisCount: eligibility.allowed ? 0 : 1,
+            availableCredits: eligibility.allowed ? 1 : 0,
+            resetDate: new Date().toISOString(),
+            limit: 1
+          });
+        } catch {
+          setResumeCount(0);
+          setUsageStats({
+            plan: 'GUEST_TRIAL',
+            analysisCount: 0,
+            availableCredits: 1,
+            resetDate: new Date().toISOString(),
+            limit: 1
+          });
+        } finally {
+          setLoadingUsage(false);
+        }
         return;
       }
       try {
         setLoadingUsage(true);
-        const [list, statsRes] = await Promise.all([
+        const [list, stats] = await Promise.all([
           mongoApi.getResumes(userId),
-          fetch(`${BASE_URL}/api/users/${userId}/usage`)
+          mongoApi.getUserUsage(userId)
         ]);
         setResumeCount(Array.isArray(list) ? list.length : 0);
-        if (statsRes.ok) {
-          const stats = await statsRes.json();
+        if (stats) {
           setUsageStats(stats);
         }
       } catch (err) {
@@ -76,17 +90,18 @@ export function SettingsTab({ userId, onNavigate, onRequireAuth }: SettingsTabPr
     loadUsage();
   }, [userId]);
 
-
-
   const handleClearCache = async () => {
     try {
       setClearing(true);
-      await new Promise(resolve => setTimeout(resolve, 800));
-      const model = localStorage.getItem('careernav_ai_model');
+      await new Promise(resolve => setTimeout(resolve, 600));
+      const preservedKeys = ['careernav_ai_model', 'careernav_jwt_token', 'careernav_guest_free_scan_used'];
+      const snapshot: Record<string, string> = {};
+      preservedKeys.forEach((k) => {
+        const val = localStorage.getItem(k);
+        if (val !== null) snapshot[k] = val;
+      });
       localStorage.clear();
-      if (model) {
-        localStorage.setItem('careernav_ai_model', model);
-      }
+      Object.entries(snapshot).forEach(([k, v]) => localStorage.setItem(k, v));
       toast.success("Identity vector cache wiped successfully.");
     } catch {
       toast.error("Wipe failed.");
@@ -188,7 +203,9 @@ export function SettingsTab({ userId, onNavigate, onRequireAuth }: SettingsTabPr
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
                 <span className="flex items-center gap-1">
                   <RotateCcw className="w-3 h-3 text-primary shrink-0" />
-                  {isUnlimited ? (
+                  {isGuestUser ? (
+                    <span>{isAnalysisLimitReached ? '1 free scan used — Sign in for 3 weekly scans' : '1 free trial scan available now'}</span>
+                  ) : isUnlimited ? (
                     <span>Administrative <strong>Always Active</strong></span>
                   ) : isAnalysisLimitReached ? (
                     <span>Resets on: <strong>{usageStats?.resetDate ? new Date(usageStats.resetDate).toLocaleDateString() : '7 days'}</strong></span>
@@ -205,24 +222,24 @@ export function SettingsTab({ userId, onNavigate, onRequireAuth }: SettingsTabPr
                 <span className="text-foreground flex items-center gap-1.5">
                   <span>Resume History Slots:</span>
                   <span className={isHistoryLimitReached ? "text-amber-600 font-extrabold" : "text-primary"}>
-                    {isUnlimited ? 'Unlimited' : `${resumeCount} / ${HISTORY_LIMIT} Used`}
+                    {isGuestUser ? 'Locked (Guest)' : isUnlimited ? 'Unlimited' : `${resumeCount} / ${HISTORY_LIMIT} Used`}
                   </span>
                 </span>
-                {!isUnlimited && (
+                {!isUnlimited && !isGuestUser && (
                   <span className="text-[11px] font-semibold text-muted-foreground">
                     {isHistoryLimitReached ? "Limit Reached" : `${HISTORY_LIMIT - resumeCount} slots open`}
                   </span>
                 )}
               </div>
 
-              {!isUnlimited && (
+              {!isUnlimited && !isGuestUser && (
                 <Progress 
                   value={historyPercent} 
                   className="h-2.5 bg-muted rounded-full"
                 />
               )}
 
-              {isHistoryLimitReached && !isUnlimited && (
+              {isHistoryLimitReached && !isUnlimited && !isGuestUser && (
                 <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-700 dark:text-amber-400 font-medium flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>Delete old resumes in History to free up slots.</span>

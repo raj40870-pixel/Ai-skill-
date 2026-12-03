@@ -125,7 +125,7 @@ const prepareFilePayload = async (file: File): Promise<{ base64: string; mimeTyp
   }
 };
 
-const FREE_RESUME_LIMIT = 10;
+const FREE_RESUME_LIMIT = 3;
 
 export function ResumeUpload({ onSuccess, userId, onNavigate, onRequireAuth, isAdmin }: ResumeUploadProps) {
   const isGuestUser = Boolean(!userId || userId.startsWith('guest_') || userId.startsWith('temp_'));
@@ -177,15 +177,14 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, onRequireAuth, isA
           setIsGuestLocked(!eligibility.allowed || eligibility.guest_free_scan_used);
           return;
         }
-        const [listResult, usageRes] = await Promise.all([
+        const [listResult, usageData] = await Promise.all([
           mongoApi.getResumes(userId).catch(() => []),
-          fetch(`${BASE_URL}/api/users/${userId}/usage`).catch(() => null)
+          mongoApi.getUserUsage(userId).catch(() => null)
         ]);
         if (!active) return;
         setSavedCount(Array.isArray(listResult) ? listResult.length : 0);
-        if (usageRes && usageRes.ok) {
-          const usageData = await usageRes.json();
-          if (active) setUsage(usageData);
+        if (usageData) {
+          setUsage(usageData);
         }
       } catch (e) {
         console.error("Failed to check resume quota/usage:", e);
@@ -211,20 +210,20 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, onRequireAuth, isA
       return;
     }
 
-    // Check if free storage limit of 3 is exceeded (admins are exempt)
-    if (!isAdmin && !isGuestUser && savedCount >= FREE_RESUME_LIMIT) {
-      toast.error(`3 History Slots Full (${savedCount}/${FREE_RESUME_LIMIT}). Please delete an older resume in History first.`);
-      setError(`आपके 3 फ्री रिज्यूमे स्लॉट्स भर चुके हैं (${savedCount}/${FREE_RESUME_LIMIT})। नया रिज्यूमे अपलोड करने के लिए कृपया Career History में जाकर पुराना रिज्यूमे डिलीट करें।`);
+    // Check if 7-day scan credit limit is reached (independent of saved History count)
+    if (!isAdmin && !isGuestUser && usage && usage.plan !== 'PREMIUM' && usage.availableCredits <= 0) {
+      const daysLeft = Math.max(1, Math.ceil((new Date(usage.resetDate || Date.now()).getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
+      const resetStr = usage.resetDate ? new Date(usage.resetDate).toLocaleDateString() : `${daysLeft} days`;
+      toast.error(`7-Day Free Scan Limit Reached (3/3 Used). Quota resets on ${resetStr}.`);
+      setError(`आपकी 3 फ्री रिज्यूमे स्कैनिंग लिमिट (7-day credits) पूरी हो चुकी है। आपकी यह लिमिट ${resetStr} को ऑटोमैटिकली रीसेट होगी। कृपया तब तक इंतज़ार करें।`);
       setStatus('error');
       return;
     }
 
-    // Check if 7-day scan credit limit is reached only if user has actually filled all 3 slots
-    if (!isAdmin && usage && usage.plan !== 'PREMIUM' && usage.availableCredits <= 0 && savedCount >= FREE_RESUME_LIMIT) {
-      const daysLeft = Math.max(1, Math.ceil((new Date(usage.resetDate || Date.now()).getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
-      const resetStr = usage.resetDate ? new Date(usage.resetDate).toLocaleDateString() : `${daysLeft} days`;
-      toast.error(`7-Day Free Scan Limit Reached (3/3 Used). Quota resets on ${resetStr}.`);
-      setError(`आपकी 3 फ्री रिज्यूमे स्कैनिंग लिमिट पूरी हो चुकी है। आपकी यह लिमिट ${resetStr} को ऑटोमैटिकली रीसेट होगी। कृपया वापस आने तक इंतज़ार करें।`);
+    // Check if free history storage limit of 3 is exceeded (admins are exempt)
+    if (!isAdmin && !isGuestUser && savedCount >= FREE_RESUME_LIMIT) {
+      toast.error(`3 History Slots Full (${savedCount}/${FREE_RESUME_LIMIT}). Please delete an older resume in History first.`);
+      setError(`आपके 3 फ्री रिज्यूमे हिस्ट्री स्लॉट्स भर चुके हैं (${savedCount}/${FREE_RESUME_LIMIT})। नया रिज्यूमे अपलोड करने के लिए कृपया Career History में जाकर पुराना रिज्यूमे डिलीट करें।`);
       setStatus('error');
       return;
     }
@@ -359,8 +358,8 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, onRequireAuth, isA
     }
   };
 
-  const isCreditLimitReached = !isAdmin && usage !== null && usage.plan !== 'PREMIUM' && usage.availableCredits <= 0 && savedCount >= FREE_RESUME_LIMIT;
-  const isStorageLimitReached = !isAdmin && savedCount >= FREE_RESUME_LIMIT;
+  const isCreditLimitReached = !isAdmin && !isGuestUser && usage !== null && usage.plan !== 'PREMIUM' && usage.availableCredits <= 0;
+  const isStorageLimitReached = !isAdmin && !isGuestUser && savedCount >= FREE_RESUME_LIMIT;
 
   return (
     <div 

@@ -79,7 +79,7 @@ export function UploadResumeTab({ userId, onSuccess, onNavigate, onRequireAuth, 
                 • <strong>3 Free Resumes:</strong> You can save up to 3 resumes simultaneously in your Career History.
               </p>
               <p>
-                • <strong>Instant Refresh:</strong> When full, delete any old resume from your History to free up a slot immediately.
+                • <strong>Weekly Credit Refresh:</strong> Free accounts include 3 full resume scans every 7 days (deleting frees a history slot immediately).
               </p>
               <p>
                 • <strong>Fast Delivery:</strong> Every scan finishes in 2 to 5 seconds.
