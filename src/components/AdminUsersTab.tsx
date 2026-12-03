@@ -108,6 +108,7 @@ export function AdminUsersTab() {
   const [errorFilterType, setErrorFilterType] = useState<string>('all');
   const [errorSearch, setErrorSearch] = useState('');
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [isResolvingAll, setIsResolvingAll] = useState(false);
   const [isClearingErrors, setIsClearingErrors] = useState(false);
 
   const fetchKeysStatus = async () => {
@@ -147,6 +148,27 @@ export function AdminUsersTab() {
       toast.error(err.message || "Failed to update error status");
     } finally {
       setResolvingId(null);
+    }
+  };
+
+  const handleResolveAllErrors = async () => {
+    const unresolvedIds = (errorTelemetry?.logs || [])
+      .filter((log) => !log.resolved && log.errorId)
+      .map((log) => log.errorId);
+    if (unresolvedIds.length === 0) {
+      toast.info("All errors are already resolved!");
+      return;
+    }
+    setIsResolvingAll(true);
+    const toastId = toast.loading(`Resolving ${unresolvedIds.length} unresolved errors...`);
+    try {
+      const res = await mongoApi.resolveAllAdminErrors(unresolvedIds);
+      toast.success(`All done! Resolved ${res.resolvedCount || unresolvedIds.length} errors in 1 click.`, { id: toastId });
+      await fetchErrors();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to resolve all errors", { id: toastId });
+    } finally {
+      setIsResolvingAll(false);
     }
   };
 
@@ -1014,7 +1036,25 @@ export function AdminUsersTab() {
                 ))}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  onClick={handleResolveAllErrors}
+                  disabled={isResolvingAll || (errorTelemetry?.unresolvedCount ?? 0) === 0}
+                  size="sm"
+                  className="rounded-xl text-xs font-bold gap-1.5 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+                >
+                  {isResolvingAll ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isResolvingAll
+                      ? "Resolving All..."
+                      : `Resolve All (${errorTelemetry?.unresolvedCount ?? 0})`}
+                  </span>
+                </Button>
+
                 <Button
                   onClick={handleSendTestPing}
                   variant="outline"

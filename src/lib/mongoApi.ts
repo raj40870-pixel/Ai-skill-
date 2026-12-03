@@ -670,6 +670,34 @@ class MongoApiService {
     return data;
   }
 
+  async resolveAllAdminErrors(unresolvedIds: string[] = []): Promise<{ success: boolean; resolvedCount: number }> {
+    try {
+      const response = await fetch(`${BASE_URL}/api/admin/errors/resolve-all`, {
+        method: 'POST',
+        headers: this.getHeaders()
+      });
+      if (response.ok) {
+        return await response.json();
+      }
+      if (response.status !== 404) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to resolve all errors');
+      }
+    } catch (err: any) {
+      if (!unresolvedIds.length) throw err;
+    }
+
+    // Fallback: batch-resolve all unresolved error IDs automatically if backend endpoint is not yet re-deployed
+    let resolvedCount = 0;
+    const chunkSize = 8;
+    for (let i = 0; i < unresolvedIds.length; i += chunkSize) {
+      const chunk = unresolvedIds.slice(i, i + chunkSize);
+      const results = await Promise.allSettled(chunk.map(id => this.resolveAdminError(id)));
+      resolvedCount += results.filter(r => r.status === 'fulfilled' && r.value?.resolved).length;
+    }
+    return { success: true, resolvedCount };
+  }
+
   async clearAdminErrors(onlyResolved = true): Promise<{ success: boolean; deletedCount: number }> {
     const response = await fetch(`${BASE_URL}/api/admin/errors/clear?all=${!onlyResolved}`, {
       method: 'DELETE',
