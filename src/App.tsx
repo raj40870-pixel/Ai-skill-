@@ -1358,7 +1358,7 @@ export default function App() {
                   )}
                   {activeTab === 'profile' && (
                     <motion.div key="profile" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-                      <ProfileTab user={user} resumeData={resumeData} onUserUpdate={setUser} onRequireAuth={() => openAuthView('register')} />
+                      <ProfileTab user={user} resumeData={resumeData} onUserUpdate={setUser} onNavigate={(tab) => setActiveTab(tab)} onRequireAuth={() => openAuthView('register')} />
                     </motion.div>
                   )}
                   {activeTab === 'settings' && (

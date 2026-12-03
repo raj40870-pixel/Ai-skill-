@@ -19,7 +19,8 @@ import {
   CheckCircle2,
   Workflow,
   Camera,
-  Trash2
+  Trash2,
+  Lock
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -31,11 +32,19 @@ interface ProfileTabProps {
   user: any;
   resumeData: any;
   onUserUpdate?: (user: any) => void;
+  onNavigate?: (tab: string) => void;
   onRequireAuth?: () => void;
 }
 
-export function ProfileTab({ user, resumeData, onUserUpdate, onRequireAuth }: ProfileTabProps) {
-  const isGuestUser = Boolean(user?.isGuest || user?.uid?.startsWith('guest_') || user?.email === 'guest@careernav.ai');
+export function ProfileTab({ user, resumeData, onUserUpdate, onNavigate, onRequireAuth }: ProfileTabProps) {
+  const isGuestUser = Boolean(
+    !user ||
+    user.isGuest ||
+    !user.uid ||
+    String(user.uid).startsWith('guest_') ||
+    String(user.uid).startsWith('temp_') ||
+    user.email === 'guest@careernav.ai'
+  );
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -189,7 +198,7 @@ export function ProfileTab({ user, resumeData, onUserUpdate, onRequireAuth }: Pr
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !user) return;
+    if (!file || !user || isGuestUser) return;
 
     if (file.size > 2 * 1024 * 1024) {
       toast.error("Image size must be less than 2MB");
@@ -217,7 +226,7 @@ export function ProfileTab({ user, resumeData, onUserUpdate, onRequireAuth }: Pr
   };
 
   const handleDeletePhoto = async () => {
-    if (!user) return;
+    if (!user || isGuestUser) return;
     setIsUploading(true);
     try {
       await mongoApi.updateAvatar(user.uid, '');
@@ -284,6 +293,46 @@ export function ProfileTab({ user, resumeData, onUserUpdate, onRequireAuth }: Pr
       setIsSaving(false);
     }
   };
+
+  if (isGuestUser) {
+    return (
+      <div className="max-w-xl mx-auto py-16 sm:py-24 text-center glass rounded-[2.5rem] p-8 sm:p-12 border border-amber-500/30 bg-amber-500/5 shadow-xl space-y-6">
+        <div className="w-16 h-16 rounded-2xl bg-amber-500/15 text-amber-600 flex items-center justify-center mx-auto border border-amber-500/30">
+          <Lock className="w-8 h-8" />
+        </div>
+        <div className="space-y-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20 text-[10px] font-black uppercase tracking-widest">
+            Login Required
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground">
+            Profile is Locked in Guest Mode
+          </h2>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            Temporary Guest sessions do not create a profile in MongoDB. Sign in or create a free account to unlock, customize, and save your Professional Profile, skills, and photo!
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Button
+            size="lg"
+            onClick={() => onRequireAuth && onRequireAuth()}
+            className="h-12 rounded-2xl bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white font-black px-8 shadow-lg shadow-primary/20 cursor-pointer"
+          >
+            Sign In / Save Account
+          </Button>
+          {onNavigate && (
+            <Button
+              size="lg"
+              variant="outline"
+              onClick={() => onNavigate('dashboard')}
+              className="h-12 rounded-2xl font-bold px-6 cursor-pointer"
+            >
+              Back to Dashboard
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700 max-w-7xl mx-auto pb-16">

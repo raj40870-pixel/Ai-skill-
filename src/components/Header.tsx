@@ -306,9 +306,9 @@ export function Header({ activeTab, onTabChange, onLogout, user }: HeaderProps) 
               {user && (
                 <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex flex-col gap-3">
                   <div 
-                    onClick={() => handleNavClick('profile')}
+                    onClick={() => handleNavClick(user.isGuest ? 'register_account' : 'profile')}
                     className="flex items-center gap-3 cursor-pointer hover:opacity-80 transition-opacity"
-                    title="Open Profile"
+                    title={user.isGuest ? "Guest Mode Active — Click to Sign In / Save" : "Open Profile"}
                   >
                     <div className="w-10 h-10 rounded-full overflow-hidden border border-gray-200 shadow-sm">
                       <img 
