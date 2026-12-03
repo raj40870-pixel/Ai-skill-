@@ -34,6 +34,7 @@ import { getUserAvatar, getUserCleanName } from '../lib/utils';
 import { LegalAndInfoModal, ModalType } from './LegalAndInfoModal';
 import { SupportDeskModal } from './SupportDeskModal';
 import { geminiService } from '../services/geminiService';
+import { checkGuestEligibility, setPendingGuestCookieMarker } from '../lib/guestSession';
 import { toast } from 'sonner';
 
 const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
@@ -65,13 +66,14 @@ Cloud & DevOps: Docker, AWS (S3, EC2, Lambda), CI/CD, Git, Redis, PostgreSQL`;
 
 interface LandingPageProps {
   onStart: () => void;
+  onGuestStart?: (pendingData?: { text: string; filename: string; detectedRole?: string; suggestedTargetRoles?: any[] }) => void;
   user?: any;
   onGoToDashboard?: () => void;
   hideNavbar?: boolean;
   onUploadSuccess?: (data: { text: string; filename: string; userId: string; detectedRole?: string; suggestedTargetRoles?: any[] }) => void;
 }
 
-export function LandingPage({ onStart, user, onGoToDashboard, hideNavbar = false, onUploadSuccess }: LandingPageProps) {
+export function LandingPage({ onStart, onGuestStart, user, onGoToDashboard, hideNavbar = false, onUploadSuccess }: LandingPageProps) {
   const [modalType, setModalType] = React.useState<ModalType>(null);
   const [isSupportDeskOpen, setIsSupportDeskOpen] = React.useState(false);
   const [isScanning, setIsScanning] = React.useState(false);
@@ -228,6 +230,7 @@ export function LandingPage({ onStart, user, onGoToDashboard, hideNavbar = false
       };
 
       setCachedPayload({ text: resumeText, filename: file.name });
+      setPendingGuestCookieMarker(file.name);
       try {
         sessionStorage.setItem('pending_guest_resume', JSON.stringify(pendingData));
         localStorage.setItem('careernav_guest_pending_resume', JSON.stringify(pendingData));
@@ -317,9 +320,26 @@ export function LandingPage({ onStart, user, onGoToDashboard, hideNavbar = false
     }, 1200);
   };
 
-  const handleUnlockFullAudit = () => {
-    // If guest, save the resume in session and local storage and open sign in/register modal
-    if (!user || !user.uid || user.email === 'guest@careernav.ai') {
+  const handleTryGuestDashboard = async () => {
+    if (user && !user.isGuest && onGoToDashboard) {
+      onGoToDashboard();
+      return;
+    }
+    const toastId = toast.loading("Checking free 1-time guest access...");
+    const status = await checkGuestEligibility();
+    toast.dismiss(toastId);
+    if (status.allowed && onGuestStart) {
+      toast.success("Guest Account Ready — 1 Free Full Resume Analysis Unlocked!");
+      onGuestStart();
+    } else {
+      toast.info("Your 1-time free Guest Analysis has already been used on this device/network. Please Sign In or Create a Free Account!");
+      onStart();
+    }
+  };
+
+  const handleUnlockFullAudit = async () => {
+    // If guest, check 1-time guest eligibility and unlock directly without requiring Sign-In!
+    if (!user || !user.uid || user.isGuest || user.email === 'guest@careernav.ai') {
       if (cachedPayload) {
         try {
           const payload = {
@@ -331,9 +351,27 @@ export function LandingPage({ onStart, user, onGoToDashboard, hideNavbar = false
           };
           sessionStorage.setItem('pending_guest_resume', JSON.stringify(payload));
           localStorage.setItem('careernav_guest_pending_resume', JSON.stringify(payload));
+          setPendingGuestCookieMarker(cachedPayload.filename);
         } catch {}
       }
-      toast.info("Create your free account to unlock your complete roadmap, interview prep, and salary benchmarks — no file re-upload needed!");
+
+      const status = await checkGuestEligibility();
+      if (status.allowed && onGuestStart) {
+        toast.success("1-Time Free Guest Access Unlocked — Continuing without Sign-In!");
+        onGuestStart(
+          cachedPayload
+            ? {
+                text: cachedPayload.text,
+                filename: cachedPayload.filename,
+                detectedRole: scanResult?.detectedRole,
+                suggestedTargetRoles: scanResult?.suggestedTargetRoles
+              }
+            : undefined
+        );
+        return;
+      }
+
+      toast.info("Free guest pass already used on this device. Sign in to unlock your full dashboard — no re-upload needed!");
       onStart();
       return;
     }
@@ -458,11 +496,11 @@ export function LandingPage({ onStart, user, onGoToDashboard, hideNavbar = false
                 <div className="flex flex-col sm:flex-row gap-4">
                   <Button 
                     size="lg" 
-                    onClick={onStart}
+                    onClick={handleTryGuestDashboard}
                     className="h-14 px-8 rounded-2xl bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white font-extrabold text-lg shadow-xl shadow-primary/20 hover:scale-105 transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0"
                   >
                     <Zap className="w-5 h-5 fill-current text-yellow-300" />
-                    Get Started Now
+                    Try 1 Free Analysis (No Sign-In)
                     <ArrowRight className="w-5 h-5" />
                   </Button>
                   <Button 
@@ -688,14 +726,14 @@ export function LandingPage({ onStart, user, onGoToDashboard, hideNavbar = false
                       className="w-full h-12 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#2563EB] hover:opacity-95 text-white font-extrabold text-sm shadow-xl shadow-primary/25 cursor-pointer flex items-center justify-center gap-2 group"
                     >
                       <Sparkles className="w-4 h-4 text-yellow-300 fill-current" />
-                      {user && user.uid && user.email !== 'guest@careernav.ai'
+                      {user && user.uid && !user.isGuest && user.email !== 'guest@careernav.ai'
                         ? "Open Full Dashboard & Roadmap"
-                        : "Create Free Account to Unlock Full Career Suite"}
+                        : "Unlock Full Audit & Roadmap (1-Time Free Guest Pass)"}
                       <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                     </Button>
-                    {(!user || !user.uid || user.email === 'guest@careernav.ai') && (
+                    {(!user || !user.uid || user.isGuest || user.email === 'guest@careernav.ai') && (
                       <p className="text-[10px] text-center text-muted-foreground">
-                        ✨ Zero re-upload needed — your scanned resume will automatically open in your new dashboard!
+                        ✨ No Sign-In needed for your 1st full analysis — automatically imports your scanned resume!
                       </p>
                     )}
                   </div>

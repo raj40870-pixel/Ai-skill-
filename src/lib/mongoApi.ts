@@ -5,6 +5,7 @@ export interface MongoUser {
   email: string;
   displayName: string;
   photoURL?: string;
+  isGuest?: boolean;
   xpPoints: number;
   streak: number;
   plan: string;

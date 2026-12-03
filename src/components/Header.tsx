@@ -156,12 +156,12 @@ export function Header({ activeTab, onTabChange, onLogout, user }: HeaderProps) 
               </button>
             )}
 
-            {/* User Display (Desktop) - Clicking opens Profile */}
+            {/* User Display (Desktop) - Clicking opens Profile or Sign In */}
             {user && (
               <button
-                onClick={() => handleNavClick('profile')}
-                className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 dark:bg-zinc-800/60 dark:hover:bg-zinc-800 rounded-xl border border-gray-100 dark:border-zinc-700/60 max-w-[200px] transition-all cursor-pointer text-left"
-                title="View & Edit Profile"
+                onClick={() => handleNavClick(user.isGuest ? 'register_account' : 'profile')}
+                className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-gray-50 hover:bg-gray-100 dark:bg-zinc-800/60 dark:hover:bg-zinc-800 rounded-xl border border-gray-100 dark:border-zinc-700/60 max-w-[210px] transition-all cursor-pointer text-left"
+                title={user.isGuest ? "Guest Mode Active — Click to Sign In" : "View & Edit Profile"}
               >
                 <div className="w-6 h-6 rounded-full overflow-hidden bg-blue-100 shrink-0 shadow-inner">
                   <img 
@@ -173,9 +173,13 @@ export function Header({ activeTab, onTabChange, onLogout, user }: HeaderProps) 
                 </div>
                 <div className="flex flex-col min-w-0">
                   <span className="text-[10px] font-bold text-gray-700 dark:text-gray-200 truncate leading-tight">
-                    {getUserCleanName(user)}
+                    {user.isGuest ? 'Guest Account' : getUserCleanName(user)}
                   </span>
-                  {isAdmin && (
+                  {user.isGuest ? (
+                    <span className="text-[8px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-widest leading-tight">
+                      1-Time Free Trial
+                    </span>
+                  ) : isAdmin && (
                     <span
                       onClick={(e) => { e.stopPropagation(); handleNavClick('admin'); }}
                       className="text-[8px] font-black text-red-600 dark:text-red-400 uppercase tracking-widest flex items-center gap-0.5 hover:underline cursor-pointer"
@@ -189,16 +193,27 @@ export function Header({ activeTab, onTabChange, onLogout, user }: HeaderProps) 
               </button>
             )}
 
-            {/* Sign Out Button */}
-            <Button 
-              variant="outline" 
-              size="sm" 
-              onClick={onLogout}
-              className="hidden sm:flex items-center gap-1.5 border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-gray-300 hover:text-red-600 hover:bg-red-50 hover:border-red-200 rounded-xl h-8 px-3.5 font-semibold text-xs cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5 shrink-0" />
-              <span>Sign Out</span>
-            </Button>
+            {/* Sign In CTA for Guests / Sign Out Button */}
+            {user?.isGuest ? (
+              <Button
+                size="sm"
+                onClick={() => handleNavClick('register_account')}
+                className="hidden sm:flex items-center gap-1.5 bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white hover:opacity-95 rounded-xl h-8 px-3.5 font-bold text-xs cursor-pointer shadow-sm"
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Sign In / Save</span>
+              </Button>
+            ) : (
+              <Button 
+                variant="outline" 
+                size="sm" 
+                onClick={onLogout}
+                className="hidden sm:flex items-center gap-1.5 border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-gray-300 hover:text-red-600 hover:bg-red-50 hover:border-red-200 rounded-xl h-8 px-3.5 font-semibold text-xs cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
+                <span>Sign Out</span>
+              </Button>
+            )}
 
             {/* Mobile Hamburger */}
             <button

@@ -1,6 +1,7 @@
 const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 import { mongoApi } from '../lib/mongoApi';
+import { getDeviceFingerprint, getActiveGuestSession } from '../lib/guestSession';
 
 export interface ParsedResume {
   skills: string[];
@@ -328,8 +329,11 @@ export const geminiService = {
   async analyzeCareer(resumeText: string, filename: string, targetRole: string, region: string, modelOverride?: string, parsedData?: any): Promise<any> {
     const model = modelOverride || getActiveAIModel();
     const token = mongoApi.getToken();
+    const deviceFingerprint = getDeviceFingerprint();
+    const activeGuest = !token ? getActiveGuestSession() : null;
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json'
+      'Content-Type': 'application/json',
+      'x-device-fingerprint': deviceFingerprint
     };
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
@@ -344,12 +348,17 @@ export const geminiService = {
         region,
         model,
         parsedData,
+        uid: activeGuest?.uid,
+        deviceFingerprint,
         forceFresh: true
       })
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.error || "Failed to complete career analysis");
+      const err: any = new Error(errData.message || errData.error || "Failed to complete career analysis");
+      err.requiresAuth = Boolean(errData.requiresAuth || errData.guest_free_scan_used);
+      err.guestUsed = Boolean(errData.guest_free_scan_used);
+      throw err;
     }
     return res.json();
   },

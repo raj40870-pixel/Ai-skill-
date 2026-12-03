@@ -23,6 +23,7 @@ import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { cn } from '@/src/lib/utils';
 import { mongoApi } from '../lib/mongoApi';
+import { hasLocalGuestScanUsed } from '../lib/guestSession';
 import { toast } from 'sonner';
 
 interface ResumeUploadProps {
@@ -187,8 +188,16 @@ export function ResumeUpload({ onSuccess, userId, onNavigate, isAdmin }: ResumeU
   const handleFile = async (file: File) => {
     if (!file) return;
 
+    const isGuestUser = userId.startsWith('guest_');
+    if (isGuestUser && hasLocalGuestScanUsed()) {
+      toast.error("1-Time Free Guest Analysis Already Used! Please Sign In or Create a Free Account to scan another resume.");
+      setError("You have already used your 1-time free Guest Analysis on this browser/device. Sign in or create a free account to analyze more resumes and save your history permanently.");
+      setStatus('error');
+      return;
+    }
+
     // Check if free storage limit of 3 is exceeded (admins are exempt)
-    if (!isAdmin && savedCount >= FREE_RESUME_LIMIT) {
+    if (!isAdmin && !isGuestUser && savedCount >= FREE_RESUME_LIMIT) {
       toast.error(`3 History Slots Full (${savedCount}/${FREE_RESUME_LIMIT}). Please delete an older resume in History first.`);
       setError(`आपके 3 फ्री रिज्यूमे स्लॉट्स भर चुके हैं (${savedCount}/${FREE_RESUME_LIMIT})। नया रिज्यूमे अपलोड करने के लिए कृपया Career History में जाकर पुराना रिज्यूमे डिलीट करें।`);
       setStatus('error');

@@ -4,6 +4,16 @@ import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { mongoApi, MongoUser } from './lib/mongoApi';
 import { geminiService, ATSResult, RoadmapData } from './services/geminiService';
 import { generateOnTheFlyRoadmap } from './lib/marketTelemetry';
+import {
+  getOrCreateGuestSession,
+  getActiveGuestSession,
+  saveGuestAnalysisState,
+  loadGuestAnalysisState,
+  markLocalGuestScanUsed,
+  updateGuestSessionCompleted,
+  clearGuestSession,
+  checkGuestEligibility
+} from './lib/guestSession';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
 import { toast } from 'sonner';
@@ -183,11 +193,30 @@ export default function App() {
         localStorage.removeItem('careernav_guest_user');
         const savedUser = await mongoApi.getMe();
         if (savedUser) {
+          clearGuestSession();
           setUser(savedUser);
           await checkUserResume(savedUser.uid, savedUser);
         } else {
-          setUser(null);
-          setAppState('landing');
+          // Restore session-scoped guest account only if still in active browser session
+          const activeGuest = getActiveGuestSession();
+          if (activeGuest) {
+            setUser(activeGuest as any);
+            setUserProfile({ xpPoints: activeGuest.xpPoints, streak: activeGuest.streak });
+            const cachedState = loadGuestAnalysisState();
+            if (cachedState?.resumeData) {
+              setResumeData(cachedState.resumeData);
+              setActiveResumeId(cachedState.resumeData.id || cachedState.resumeData._id || '');
+              if (cachedState.atsData) setAtsData(cachedState.atsData);
+              if (cachedState.roadmap) setRoadmap(cachedState.roadmap);
+              if (cachedState.marketAnalysis) setMarketAnalysis(cachedState.marketAnalysis);
+              if (cachedState.targetRole) setTargetRole(cachedState.targetRole);
+              if (cachedState.targetRegion) setTargetRegion(cachedState.targetRegion);
+            }
+            setAppState('dashboard');
+          } else {
+            setUser(null);
+            setAppState('landing');
+          }
         }
       } catch (err) {
         console.error("Auth session restore failed:", err);
@@ -325,6 +354,7 @@ export default function App() {
       localStorage.removeItem('careernav_guest_user');
       setUser(res.user);
       await checkUserResume(res.user.uid, res.user);
+      clearGuestSession();
       toast.success("Successfully logged in!");
       return res;
     } catch (err: any) {
@@ -343,6 +373,7 @@ export default function App() {
       }
       setUser(res.user);
       await checkUserResume(res.user.uid, res.user);
+      clearGuestSession();
       toast.success("Account created successfully!");
     } catch (err: any) {
       console.error("Registration Error:", err);
@@ -364,11 +395,34 @@ export default function App() {
   const logout = () => {
     mongoApi.clearToken();
     localStorage.removeItem('careernav_guest_user');
+    clearGuestSession();
     setUser(null);
     setResumeData(null);
     setAtsData(null);
     setRoadmap(null);
     setAppState('landing');
+  };
+
+  const handleGuestStart = async (pendingData?: { text: string; filename: string; detectedRole?: string; suggestedTargetRoles?: any[] }) => {
+    const guest = getOrCreateGuestSession();
+    setUser(guest as any);
+    setUserProfile({ xpPoints: guest.xpPoints, streak: guest.streak });
+    setAppState('dashboard');
+
+    if (pendingData && pendingData.text) {
+      await handleUploadSuccess(
+        {
+          text: pendingData.text,
+          filename: pendingData.filename || 'Scanned_Resume.pdf',
+          userId: guest.uid,
+          detectedRole: pendingData.detectedRole,
+          suggestedTargetRoles: pendingData.suggestedTargetRoles
+        },
+        guest
+      );
+    } else {
+      setActiveTab('upload');
+    }
   };
 
   const handleUploadSuccess = async (data: { 
@@ -383,12 +437,24 @@ export default function App() {
     candidateName?: string;
     parsedData?: any;
     extractionMethod?: string;
-  }) => {
-    if (!user || !user.uid || user.email === 'guest@careernav.ai') {
-      toast.error("Please sign in or create an account to analyze your resume.");
+  }, overrideUser?: any) => {
+    const activeUser = overrideUser || user || getActiveGuestSession();
+    if (!activeUser || !activeUser.uid) {
+      toast.error("Please sign in or use a free guest pass to analyze your resume.");
       setAppState('auth');
       setIsProcessing(false);
       return;
+    }
+
+    const isGuestUser = Boolean(activeUser.isGuest || activeUser.email === 'guest@careernav.ai');
+    if (isGuestUser) {
+      const eligibility = await checkGuestEligibility();
+      if (!eligibility.allowed || eligibility.guest_free_scan_used) {
+        toast.info("Your 1-time free Guest Analysis has already been used. Please Sign In or Create a Free Account!");
+        setAppState('auth');
+        setIsProcessing(false);
+        return;
+      }
     }
 
     const detectedTarget = (data.detectedRole || '').trim() || data.suggestedTargetRoles?.[0]?.role?.trim() || 'Software Engineer';
@@ -429,12 +495,24 @@ export default function App() {
     selectedRole: string,
     selectedRegion: string
   ) => {
-    const userId = rData.userId || user?.uid || '';
-    if (!userId || !user || user.email === 'guest@careernav.ai') {
+    const activeUser = user || getActiveGuestSession();
+    const userId = rData.userId || activeUser?.uid || '';
+    if (!userId || !activeUser) {
       toast.error("Please sign in or create an account to start career analysis.");
       setAppState('auth');
       setIsProcessing(false);
       return;
+    }
+    const isGuestUser = Boolean(activeUser.isGuest || activeUser.email === 'guest@careernav.ai' || userId.startsWith('guest_'));
+    if (isGuestUser) {
+      const eligibility = await checkGuestEligibility();
+      if (!eligibility.allowed || eligibility.guest_free_scan_used) {
+        toast.info("Your 1-time free Guest Analysis has already been used on this device. Please Sign In to continue!");
+        setIsOnboardingPromptingTarget(false);
+        setAppState('auth');
+        setIsProcessing(false);
+        return;
+      }
     }
     setIsProcessing(true);
     const id = toast.loading(`Mapping your career profile & scanning global listings for ${selectedRole}...`);
@@ -452,11 +530,13 @@ export default function App() {
       const { resume, ats, roadmap, market, analysis_id } = result;
       
       const resumeId = resume.id || resume._id;
-      setResumeData({ ...resume, id: resumeId, _id: resumeId });
+      const normalizedResume = { ...resume, id: resumeId, _id: resumeId };
+      const normalizedRoadmap = roadmap ? { ...roadmap, targetRole: selectedRole } : roadmap;
+      setResumeData(normalizedResume);
       setActiveResumeId(resumeId);
       setAtsData(ats);
       setTemporaryRoadmap(null);
-      setRoadmap(roadmap ? { ...roadmap, targetRole: selectedRole } : roadmap);
+      setRoadmap(normalizedRoadmap);
       setMarketAnalysis(market);
 
       if (userId) {
@@ -473,10 +553,28 @@ export default function App() {
         xpPoints: finalXP
       });
 
-      // Save XP inside MongoDB User Document
-      await mongoApi.saveXP(userId, finalXP, userProfile?.streak || 7);
+      if (isGuestUser) {
+        markLocalGuestScanUsed();
+        updateGuestSessionCompleted(true);
+        saveGuestAnalysisState({
+          resumeData: normalizedResume,
+          atsData: ats,
+          roadmap: normalizedRoadmap,
+          marketAnalysis: market,
+          targetRole: selectedRole,
+          targetRegion: selectedRegion
+        });
+      } else {
+        // Save XP inside MongoDB User Document
+        await mongoApi.saveXP(userId, finalXP, userProfile?.streak || 7);
+      }
 
-      toast.success("AI Profile Mapping Complete! +250 XP Awarded!", { id });
+      toast.success(
+        isGuestUser
+          ? "1-Time Free Guest Analysis Complete! Sign in before closing browser to save permanently."
+          : "AI Profile Mapping Complete! +250 XP Awarded!",
+        { id }
+      );
       
       setIsOnboardingPromptingTarget(false);
       setPendingResumeData(null);
@@ -487,7 +585,14 @@ export default function App() {
       setActiveTab('dashboard'); 
     } catch (err: any) {
       console.error(err);
-      toast.error(`Target career mapping failed: ${err.message || 'Unknown error'}`, { id });
+      if (err?.requiresAuth || err?.guestUsed) {
+        markLocalGuestScanUsed();
+        setIsOnboardingPromptingTarget(false);
+        toast.info(err.message || "Your 1 free Guest Analysis has already been used. Please Sign In!", { id });
+        setAppState('auth');
+      } else {
+        toast.error(`Target career mapping failed: ${err.message || 'Unknown error'}`, { id });
+      }
     } finally {
       setIsProcessing(false);
     }
@@ -929,12 +1034,13 @@ export default function App() {
           >
             <LandingPage 
               onStart={() => {
-                if (user) {
+                if (user && !user.isGuest) {
                   setAppState('dashboard');
                 } else {
                   setAppState('auth');
                 }
               }} 
+              onGuestStart={handleGuestStart}
               user={user}
               onGoToDashboard={() => setAppState('dashboard')}
               onUploadSuccess={handleUploadSuccess}
@@ -955,11 +1061,12 @@ export default function App() {
               onRegister={register}
               onBack={() => setAppState('landing')} 
               onResetPassword={handleResetPassword}
-              guestUid={user?.uid}
+              guestUid={user?.uid || getActiveGuestSession()?.uid}
               onAuthSuccess={async (authUser) => {
                 localStorage.removeItem('careernav_guest_user');
                 setUser(authUser);
                 await checkUserResume(authUser.uid, authUser);
+                clearGuestSession();
               }}
             />
           </motion.div>
@@ -1019,6 +1126,25 @@ export default function App() {
               user={user}
             />
             <main className="flex-1 min-h-[calc(100vh-110px)] bg-neutral-50/50 dark:bg-zinc-950/40 pt-[114px] sm:pt-[122px] lg:pt-[128px] flex flex-col overflow-x-hidden">
+              {user?.isGuest && (
+                <div className="bg-gradient-to-r from-amber-500/15 via-blue-500/10 to-purple-500/15 border-b border-amber-500/30 px-4 py-2.5">
+                  <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 font-semibold text-foreground">
+                      <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>
+                        <strong>Guest Mode Active (1-Time Free Trial):</strong> This temporary guest session clears when you close your browser. Sign in to save your resume, ATS score &amp; roadmap permanently!
+                      </span>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => setAppState('auth')}
+                      className="h-7 px-3 rounded-lg bg-primary text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      Sign In / Create Account
+                    </Button>
+                  </div>
+                </div>
+              )}
               <div className="flex-1 p-3 sm:p-5 md:p-8 w-full max-w-7xl mx-auto overflow-x-hidden">
                 <Suspense fallback={<TabLoader />}>
                 <AnimatePresence mode="wait">
@@ -1043,7 +1169,7 @@ export default function App() {
                   )}
                   {activeTab === 'mentorship' && (
                     <motion.div key="mentorship" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}>
-                      <MentorshipTab user={user} />
+                      <MentorshipTab user={user} onRequireAuth={() => setAppState('auth')} />
                     </motion.div>
                   )}
                   {activeTab === 'ats' && (

@@ -59,9 +59,10 @@ interface ChatSession {
 
 interface MentorshipTabProps {
   user: MongoUser | null;
+  onRequireAuth?: () => void;
 }
 
-const MentorshipTab: React.FC<MentorshipTabProps> = ({ user }) => {
+const MentorshipTab: React.FC<MentorshipTabProps> = ({ user, onRequireAuth }) => {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [currentSession, setCurrentSession] = useState<ChatSession | null>(null);
   const [input, setInput] = useState('');
@@ -180,7 +181,7 @@ const MentorshipTab: React.FC<MentorshipTabProps> = ({ user }) => {
   };
 
   useEffect(() => {
-    if (user) {
+    if (user && !user.isGuest) {
       loadSessions();
       loadUsage();
     }
@@ -465,6 +466,31 @@ const MentorshipTab: React.FC<MentorshipTabProps> = ({ user }) => {
     { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash', desc: 'Ultra-Fast & High Precision (Recommended)', icon: Sparkles },
     { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash', desc: 'Highly Stable & Intelligent', icon: Zap }
   ];
+
+  if (user?.isGuest) {
+    return (
+      <div className="max-w-xl mx-auto my-12 p-8 sm:p-10 rounded-3xl border border-indigo-200 dark:border-indigo-900/40 bg-card text-center space-y-5 shadow-xl">
+        <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center mx-auto">
+          <Sparkles className="w-8 h-8" />
+        </div>
+        <h3 className="text-2xl font-black tracking-tight text-foreground">
+          Sign In to Unlock 24/7 AI Mentorship
+        </h3>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          Your 1-time Guest Account already unlocks full ATS Auditing, Skill Gaps, Career Roadmaps, Salary Insights & Interview Prep. Create a free account in 10 seconds to save persistent mentorship chats!
+        </p>
+        {onRequireAuth && (
+          <button
+            type="button"
+            onClick={onRequireAuth}
+            className="px-8 py-3 rounded-2xl bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white font-bold text-sm shadow-lg hover:opacity-95 transition-all cursor-pointer"
+          >
+            Sign In / Create Free Account
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[calc(100vh-12rem)] bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
