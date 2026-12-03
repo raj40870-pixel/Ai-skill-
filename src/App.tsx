@@ -1350,7 +1350,9 @@ export default function App() {
                       <InterviewPrepTab 
                         resumeData={resumeData} 
                         targetRole={targetRole} 
+                        user={user}
                         onNavigate={(tab) => setActiveTab(tab)}
+                        onRequireAuth={() => openAuthView('register')}
                       />
                     </motion.div>
                   )}

@@ -335,7 +335,7 @@ export const geminiService = {
     const model = getActiveAIModel();
     const res = await fetch(`${BASE_URL}/api/interview/questions`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: mongoApi.getHeaders(),
       body: JSON.stringify({ skills, targetRole, model })
     });
     if (!res.ok) {
@@ -388,7 +388,7 @@ export const geminiService = {
     const model = getActiveAIModel();
     const res = await fetch(`${BASE_URL}/api/interview/evaluate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: mongoApi.getHeaders(),
       body: JSON.stringify({ question, answerText, model })
     });
     if (!res.ok) {
@@ -402,7 +402,7 @@ export const geminiService = {
     const model = getActiveAIModel();
     const res = await fetch(`${BASE_URL}/api/interview/translate-answer`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: mongoApi.getHeaders(),
       body: JSON.stringify({ hindiText, question, model })
     });
     if (!res.ok) {

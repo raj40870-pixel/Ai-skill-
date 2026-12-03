@@ -20,7 +20,8 @@ import {
   Loader2,
   RotateCcw,
   Globe,
-  Check
+  Check,
+  Lock
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -31,10 +32,20 @@ import { geminiService } from '../services/geminiService';
 interface InterviewPrepTabProps {
   resumeData: any;
   targetRole?: string;
+  user?: any;
   onNavigate?: (tab: string) => void;
+  onRequireAuth?: () => void;
 }
 
-export function InterviewPrepTab({ resumeData, targetRole = "Software Engineer", onNavigate }: InterviewPrepTabProps) {
+export function InterviewPrepTab({ resumeData, targetRole = "Software Engineer", user, onNavigate, onRequireAuth }: InterviewPrepTabProps) {
+  const isLockedForGuest = Boolean(
+    !user ||
+    user.isGuest ||
+    !user.uid ||
+    String(user.uid).startsWith('guest_') ||
+    String(user.uid).startsWith('temp_') ||
+    user.email === 'guest@careernav.ai'
+  );
   const skills = resumeData?.parsedData?.skills || ['JavaScript', 'System Design', 'React / Next.js', 'Problem Solving'];
 
   const fallbackQuestions = [
@@ -340,10 +351,10 @@ export function InterviewPrepTab({ resumeData, targetRole = "Software Engineer",
   };
 
   useEffect(() => {
-    if (resumeData && resumeData.text) {
+    if (!isLockedForGuest && resumeData && resumeData.text) {
       fetchAIQuestions(false);
     }
-  }, [resumeData, targetRole]);
+  }, [resumeData, targetRole, isLockedForGuest]);
 
   const handleEvaluate = async () => {
     if (!answerText.trim()) {
@@ -376,6 +387,46 @@ export function InterviewPrepTab({ resumeData, targetRole = "Software Engineer",
 
   const answeredCount = Object.keys(questionScores).length;
   const totalScore = Object.values(questionScores).reduce((a, b) => a + b, 0);
+
+  if (isLockedForGuest) {
+    return (
+      <div className="max-w-xl mx-auto py-16 sm:py-24 text-center glass rounded-[2.5rem] p-8 sm:p-12 border border-amber-500/30 bg-amber-500/5 shadow-xl space-y-6">
+        <div className="w-16 h-16 rounded-2xl bg-amber-500/15 text-amber-600 flex items-center justify-center mx-auto border border-amber-500/30">
+          <Lock className="w-8 h-8" />
+        </div>
+        <div className="space-y-2">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20 text-[10px] font-black uppercase tracking-widest">
+            Login Required
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground">
+            AI Interview Practice is Locked
+          </h2>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            AI Interview Practice sirf signed-in users ke liye unlocked hai. Sign in ya free account banayein taaki aap 5-question AI simulator, real-time answer scoring aur Hindi-to-English voice coaching use kar sakein.
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Button
+            size="lg"
+            onClick={() => onRequireAuth && onRequireAuth()}
+            className="h-12 rounded-2xl bg-gradient-to-r from-[#7C3AED] to-[#2563EB] text-white font-black px-8 shadow-lg shadow-primary/20 cursor-pointer"
+          >
+            Sign In / Create Free Account
+          </Button>
+          {onNavigate && (
+            <Button
+              size="lg"
+              variant="outline"
+              onClick={() => onNavigate('dashboard')}
+              className="h-12 rounded-2xl font-bold px-6 cursor-pointer"
+            >
+              Back to Dashboard
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (!resumeData || !resumeData.text) {
     return (
