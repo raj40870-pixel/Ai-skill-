@@ -755,6 +755,9 @@ export function LoginView({
                     className="w-full h-12 text-center tracking-[10px] font-mono font-black text-xl bg-zinc-50 dark:bg-zinc-800/50 border-2 border-primary/40 focus:border-primary rounded-xl focus:outline-none transition-all text-zinc-900 dark:text-zinc-100"
                     required
                   />
+                  <p className="text-[11px] text-zinc-500 text-center">
+                    Check your inbox, <strong>Spam</strong>, or Updates folder for an email from <strong>kamaljit444501@gmail.com</strong>
+                  </p>
                 </div>
 
                 <div className="space-y-1">
