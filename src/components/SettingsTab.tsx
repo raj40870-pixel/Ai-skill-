@@ -94,7 +94,7 @@ export function SettingsTab({ userId, onNavigate, onRequireAuth }: SettingsTabPr
     try {
       setClearing(true);
       await new Promise(resolve => setTimeout(resolve, 600));
-      const preservedKeys = ['careernav_ai_model', 'careernav_jwt_token', 'careernav_guest_free_scan_used'];
+      const preservedKeys = ['careernav_ai_model', 'careernav_jwt_token', 'careernav_auth_user', 'careernav_guest_free_scan_used'];
       const snapshot: Record<string, string> = {};
       preservedKeys.forEach((k) => {
         const val = localStorage.getItem(k);

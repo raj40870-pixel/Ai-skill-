@@ -227,8 +227,14 @@ export default function App() {
         }
       } catch (err) {
         console.error("Auth session restore failed:", err);
-        setUser(null);
-        setAppState('landing');
+        const fallbackUser = mongoApi.getToken() ? mongoApi.getCachedUser() : null;
+        if (fallbackUser) {
+          setUser(fallbackUser);
+          setAppState('dashboard');
+        } else {
+          setUser(null);
+          setAppState('landing');
+        }
       } finally {
         setLoading(false);
       }
@@ -1110,6 +1116,7 @@ export default function App() {
               guestFilename={resumeData?.filename || loadGuestAnalysisState()?.resumeData?.filename}
               onAuthSuccess={async (authUser) => {
                 localStorage.removeItem('careernav_guest_user');
+                mongoApi.setCachedUser(authUser);
                 const migratedResumeId = await migrateGuestAnalysisToRealUser(authUser);
                 setUser(authUser);
                 clearGuestSession();

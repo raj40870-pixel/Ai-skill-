@@ -62,6 +62,7 @@ export interface AdminErrorSummary {
 
 class MongoApiService {
   private tokenKey = 'careernav_jwt_token';
+  private userCacheKey = 'careernav_auth_user';
 
   private isValidUid(uid: string): boolean {
     if (!uid || uid === 'undefined' || uid === 'null') return false;
@@ -77,8 +78,30 @@ class MongoApiService {
     return localStorage.getItem(this.tokenKey);
   }
 
+  setCachedUser(user: MongoUser | null) {
+    try {
+      if (user) {
+        localStorage.setItem(this.userCacheKey, JSON.stringify(user));
+      } else {
+        localStorage.removeItem(this.userCacheKey);
+      }
+    } catch {}
+  }
+
+  getCachedUser(): MongoUser | null {
+    try {
+      const raw = localStorage.getItem(this.userCacheKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.uid ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
   clearToken() {
     localStorage.removeItem(this.tokenKey);
+    localStorage.removeItem(this.userCacheKey);
   }
 
   getHeaders(): HeadersInit {
@@ -128,6 +151,7 @@ class MongoApiService {
       throw new Error(data?.error || 'Verification failed');
     }
     this.setToken(data.token);
+    if (data.user) this.setCachedUser(data.user);
     return data;
   }
 
@@ -169,6 +193,9 @@ class MongoApiService {
     if (data.token) {
       this.setToken(data.token);
     }
+    if (data.user) {
+      this.setCachedUser(data.user);
+    }
     return data;
   }
 
@@ -198,6 +225,7 @@ class MongoApiService {
       throw new Error(data?.error || 'Registration failed');
     }
     this.setToken(data.token);
+    if (data.user) this.setCachedUser(data.user);
     return data;
   }
 
@@ -228,6 +256,9 @@ class MongoApiService {
     }
     if (data.token) {
       this.setToken(data.token);
+    }
+    if (data.user) {
+      this.setCachedUser(data.user);
     }
     return data;
   }
@@ -260,26 +291,41 @@ class MongoApiService {
     if (data.token) {
       this.setToken(data.token);
     }
+    if (data.user) {
+      this.setCachedUser(data.user);
+    }
     return data;
   }
 
   async getMe(): Promise<MongoUser | null> {
     const token = this.getToken();
-    if (!token) return null;
+    if (!token) {
+      this.setCachedUser(null);
+      return null;
+    }
 
     try {
       const response = await fetch(`${BASE_URL}/api/auth/me`, {
         headers: this.getHeaders()
       });
-      if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
         this.clearToken();
         return null;
       }
+      if (!response.ok) {
+        // Keep token and cached user on transient server errors (500/502/503/504)
+        return this.getCachedUser();
+      }
       const data = await response.json();
+      if (!data?.user) {
+        this.clearToken();
+        return null;
+      }
+      this.setCachedUser(data.user);
       return data.user;
     } catch (e) {
-      console.error('Error fetching current user:', e);
-      return null;
+      console.error('Error fetching current user (keeping cached session):', e);
+      return this.getCachedUser();
     }
   }
 
