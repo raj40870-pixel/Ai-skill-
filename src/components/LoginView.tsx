@@ -171,7 +171,11 @@ export function LoginView({
     setIsLoading(true);
     try {
       const res = await mongoApi.sendRegisterOtp(cleanEmail, password, "User");
-      toast.success(res.message || "Verification code sent to your email!");
+      toast.success(
+        res.message
+          ? `${res.message} Please check your spam folder if not in your inbox.`
+          : "Verification code sent! Check your spam folder if you don't see it in your inbox."
+      );
       setMode('register_otp');
       setOtp('');
       setResendCooldown(30);
@@ -222,7 +226,11 @@ export function LoginView({
     setIsLoading(true);
     try {
       const res = await mongoApi.sendResetOtp(cleanEmail);
-      toast.success(res.message || "Reset code sent to your email!");
+      toast.success(
+        res.message
+          ? `${res.message} Please check your spam folder if not in your inbox.`
+          : "Reset code sent! Check your spam folder if you don't see it in your inbox."
+      );
       setMode('forgot_otp');
       setOtp('');
       setPassword('');
@@ -278,10 +286,18 @@ export function LoginView({
     try {
       if (mode === 'register_otp') {
         const res = await mongoApi.sendRegisterOtp(email.trim().toLowerCase(), password, "User");
-        toast.success(res.message || "New verification code sent!");
+        toast.success(
+          res.message
+            ? `${res.message} Please check your spam folder if not in your inbox.`
+            : "New verification code sent! Check your spam folder."
+        );
       } else if (mode === 'forgot_otp') {
         const res = await mongoApi.sendResetOtp(email.trim().toLowerCase());
-        toast.success(res.message || "New reset code sent!");
+        toast.success(
+          res.message
+            ? `${res.message} Please check your spam folder if not in your inbox.`
+            : "New reset code sent! Check your spam folder."
+        );
       } else if (mode === 'admin_otp') {
         const res = await mongoApi.login(email.trim(), password, guestUid);
         toast.success(res.message || "New Admin 2FA security code sent!");
@@ -571,9 +587,15 @@ export function LoginView({
                     className="w-full h-14 text-center tracking-[12px] font-mono font-black text-2xl bg-zinc-50 dark:bg-zinc-800/50 border-2 border-primary/40 focus:border-primary rounded-2xl focus:outline-none transition-all text-zinc-900 dark:text-zinc-100"
                     required
                   />
-                  <p className="text-[11px] text-zinc-500 text-center">
-                    Check your inbox or spam folder for an email from <strong>kamaljit444501@gmail.com</strong>
-                  </p>
+                  <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs leading-relaxed">
+                    <Mail className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <div>
+                      <p className="font-bold">Check your spam folder</p>
+                      <p className="text-[11px] opacity-90">
+                        Didn&apos;t see the OTP in your inbox? Please check your <strong>Spam / Junk</strong> folder for an email from <strong>kamaljit444501@gmail.com</strong>.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 <Button 
@@ -755,9 +777,15 @@ export function LoginView({
                     className="w-full h-12 text-center tracking-[10px] font-mono font-black text-xl bg-zinc-50 dark:bg-zinc-800/50 border-2 border-primary/40 focus:border-primary rounded-xl focus:outline-none transition-all text-zinc-900 dark:text-zinc-100"
                     required
                   />
-                  <p className="text-[11px] text-zinc-500 text-center">
-                    Check your inbox, <strong>Spam</strong>, or Updates folder for an email from <strong>kamaljit444501@gmail.com</strong>
-                  </p>
+                  <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs leading-relaxed">
+                    <Mail className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <div>
+                      <p className="font-bold">Check your spam folder</p>
+                      <p className="text-[11px] opacity-90">
+                        Didn&apos;t see the OTP in your inbox? Please check your <strong>Spam / Junk</strong> folder for an email from <strong>kamaljit444501@gmail.com</strong>.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="space-y-1">
